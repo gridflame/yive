@@ -141,3 +141,14 @@ pub fn difficulty(params: &Params, bits: u32) -> f64 {
 pub fn display(h: &U256) -> Hash {
     Hash(h.to_little_endian())
 }
+
+/// Seconds per block, given the times of recent blocks, oldest first. Needs 6 blocks
+/// spread over at least 10 minutes; a burst of blocks says little about the pace.
+pub fn block_pace(times: &[u64], now: u64) -> Option<f64> {
+    let (first, last) = (*times.first()?, *times.last()?);
+    let span = now.max(last).saturating_sub(first);
+    if times.len() < 6 || span < 600 {
+        return None;
+    }
+    Some(span as f64 / (times.len() - 1) as f64)
+}

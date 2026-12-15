@@ -61,15 +61,7 @@ pub struct Peer {
     state: Mutex<PeerState>,
 }
 
-#[derive(Serialize, Clone, Debug)]
-pub struct PeerInfo {
-    pub addr: String,
-    pub inbound: bool,
-    pub agent: String,
-    pub height: u32,
-    pub ping_ms: Option<u64>,
-    pub connected_secs: u64,
-}
+pub use crate::types::PeerInfo;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 struct AddrInfo {

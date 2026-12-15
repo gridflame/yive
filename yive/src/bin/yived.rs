@@ -17,6 +17,7 @@ Options
   -gen                 mine
   -threads=<n>         number of mining threads
   -solo                mine even with no connections (to start a new network)
+  -walletport=<n>      answer browser wallets on 127.0.0.1:<n>, behind an HTTPS proxy
   -testnet, -regtest   use a test network";
 
 fn main() {
@@ -40,8 +41,13 @@ fn run() -> Result<(), String> {
         }
         return Ok(());
     }
+    let wallet_port = cfg.wallet_port;
     let node = Node::start(cfg)?;
     rpc::start(&node)?;
+    if let Some(p) = wallet_port {
+        yive::light::serve(&node, std::net::SocketAddr::from(([127, 0, 0, 1], p)))?;
+        println!("answering browser wallets on 127.0.0.1:{p}");
+    }
     println!("yived {} running on the {} network", yive::VERSION, node.params.name);
     println!("data folder: {}", node.datadir.display());
     let n = node.clone();

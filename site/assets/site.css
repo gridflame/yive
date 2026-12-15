@@ -25,8 +25,9 @@ a:hover { text-decoration-thickness: 2px; }
 .skip:focus { left: 1rem; top: 1rem; background: #000; padding: .5rem 1rem; z-index: 1; }
 
 .top { display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; padding-block: 1.75rem; flex-wrap: wrap; }
-.logo { display: block; }
+.logo { display: flex; align-items: flex-start; gap: .7rem; text-decoration: none; }
 .logo svg, .logo img { display: block; height: 2.5rem; width: auto; }
+.logo .coin { height: 2.3rem; margin-top: .35rem; }
 nav { display: flex; flex-wrap: wrap; gap: .25rem 1.75rem; font-size: 1rem; }
 nav a { text-decoration: none; padding-block: .25rem; }
 nav a:hover { text-decoration: underline; }

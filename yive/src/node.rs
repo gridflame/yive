@@ -7,7 +7,7 @@ use crate::net::{self, Net};
 use crate::params::Params;
 use crate::pow::{self, HasherPool};
 use crate::types::*;
-use crate::wallet::{Prepared, Wallet};
+use crate::wallet::{Prepared, Submit, Wallet};
 use parking_lot::Mutex;
 use rayon::prelude::*;
 use std::net::SocketAddr;
@@ -27,6 +27,8 @@ pub struct Config {
     pub solo: bool,
     /// Accept local commands. Always on for yived.
     pub server: bool,
+    /// Answer browser wallets on this local port, behind an HTTPS web server.
+    pub wallet_port: Option<u16>,
 }
 
 impl Config {
@@ -64,6 +66,7 @@ impl Config {
             threads: None,
             solo: false,
             server: false,
+            wallet_port: None,
             params,
         };
         for o in opts {
@@ -84,6 +87,7 @@ impl Config {
                 "gen" => c.mine = true,
                 "threads" => c.threads = Some(num()? as usize),
                 "server" => c.server = true,
+                "walletport" => c.wallet_port = Some(num()?),
                 "solo" => c.solo = true,
                 _ => return Err(format!("Unknown option -{k}")),
             }
@@ -213,7 +217,7 @@ impl Node {
         }
         // Read any blocks that only just arrived, so the balance is current.
         let mut w = self.wallet.lock();
-        if !w.sync(&c, 500).map_err(|e| e.to_string())? {
+        if !w.sync(&*c, 500)? {
             return Err("Still reading the block chain for your Yive. Try again in a moment.".into());
         }
         let tip = c.height();
@@ -246,14 +250,18 @@ impl Node {
             let level = {
                 let mut c = self.chain.lock();
                 let mut w = self.wallet.lock();
-                let level = w.sync(&c, 25).unwrap_or_else(|e| {
+                let level = w.sync(&*c, 25).unwrap_or_else(|e| {
                     eprintln!("{e}");
                     true
                 });
                 w.save_if_due();
                 if level && c.is_synced() && last_submit.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
                     last_submit = Some(Instant::now());
-                    let ids = w.resubmit(&mut c);
+                    let ids = w.resubmit(|tx| match c.add_tx(tx.clone()) {
+                        Ok(_) | Err(Reject::Duplicate) => Submit::Accepted,
+                        Err(Reject::Db(_)) => Submit::Later,
+                        Err(_) => Submit::Refused,
+                    });
                     drop((w, c));
                     ids.into_iter().for_each(|id| net::relay_tx(&self, id, true));
                 }

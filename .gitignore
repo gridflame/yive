@@ -11,3 +11,6 @@ site/download/
 .env*
 *.dat
 .cookie
+
+# Built by yive/tools/wallet.sh
+wallet/pkg/

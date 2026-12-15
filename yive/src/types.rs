@@ -301,3 +301,14 @@ pub fn parse_amount(s: &str) -> Result<u64, String> {
         .filter(|&x| x <= crate::params::MAX_MONEY)
         .ok_or_else(|| "Amount is too large".into())
 }
+
+/// One connection, as the window and the control port show it.
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct PeerInfo {
+    pub addr: String,
+    pub inbound: bool,
+    pub agent: String,
+    pub height: u32,
+    pub ping_ms: Option<u64>,
+    pub connected_secs: u64,
+}

@@ -31,7 +31,7 @@ if "--no-test" not in sys.argv:
     run("cargo", "test", "--release", "--locked")
 win = build_env("-Ctarget-feature=+crt-static", "-Clink-arg=/PDBALTPATH:%_PDB%")
 run("cargo", "build", "--release", "--locked", "--bins", env=win)
-run("cargo", "build", "--release", "--locked", "--no-default-features", "--bin", "yived", "--target", LINUX,
+run("cargo", "build", "--release", "--locked", "--no-default-features", "--features", "node", "--bin", "yived", "--target", LINUX,
     env=build_env("-Clinker=rust-lld"))
 # glibc 2.28 is from 2018, so this runs on any current desktop. File managers only
 # open a program on double-click if it is not position independent.
@@ -95,5 +95,6 @@ cfg_path = SITE / "vercel.json"
 cfg = json.loads(cfg_path.read_text()) if cfg_path.exists() else {}
 stable = {"yive.exe": EXE, "yived.exe": D_EXE, "yive-linux-x64.tar.gz": TAR, "yived-linux-x64": D_LINUX, "yive-src.zip": SRC}
 cfg["redirects"] = [{"source": f"/download/{a}", "destination": f"/download/{b}", "permanent": False} for a, b in stable.items()]
+cfg["redirects"].append({"source": "/wallet", "destination": "https://wallet.yive.org", "permanent": False})
 cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", newline="\n")
 print((OUT / "SHA256SUMS.txt").read_text())

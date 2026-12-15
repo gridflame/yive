@@ -24,11 +24,12 @@ fn node(name: &str, peer: Option<u16>) -> Arc<Node> {
         threads: Some(2),
         solo: false,
         server: false,
+        wallet_port: None,
     })
     .unwrap()
 }
 
-type Win<'a> = Harness<'a, App>;
+type Win<'a> = Harness<'a, App<Node>>;
 
 fn shot(h: &mut Win, name: &str) {
     if let Ok(dir) = std::env::var("YIVE_SHOTS") {

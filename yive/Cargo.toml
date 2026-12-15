@@ -1,6 +1,6 @@
 [package]
 name = "yive"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 rust-version = "1.91"
 license = "MIT"
@@ -19,10 +19,16 @@ required-features = ["gui"]
 [[bin]]
 name = "yived"
 path = "src/bin/yived.rs"
+required-features = ["node"]
 
 [features]
 default = ["gui"]
-gui = ["dep:eframe", "dep:chrono"]
+# The full node: block chain, network, mining and the control port.
+node = ["dep:redb", "dep:rayon", "dep:tiny_http", "dep:ctrlc", "dep:tungstenite"]
+# The desktop window.
+gui = ["node", "dep:eframe", "dep:chrono", "dep:png"]
+# The browser wallet at wallet.yive.org: the same window without a node or mining.
+web = ["dep:eframe", "dep:chrono", "dep:png", "chrono/wasmbind", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys", "dep:web-sys"]
 
 [dependencies]
 # Consensus critical: signature and proof-of-work libraries are pinned exactly.
@@ -31,8 +37,8 @@ argon2 = { version = "=0.5.3", features = ["std"] }
 sha2 = "0.10"
 primitive-types = { version = "0.14", default-features = false, features = ["std"] }
 bech32 = "0.11"
-redb = "3"
-rayon = "1"
+redb = { version = "3", optional = true }
+rayon = { version = "1", optional = true }
 parking_lot = "0.12"
 chacha20poly1305 = "0.10"
 bip39 = "2"
@@ -41,10 +47,21 @@ getrandom = "0.3"
 hex = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tiny_http = "0.12"
-ctrlc = { version = "3", features = ["termination"] }
+tiny_http = { version = "0.12", optional = true }
+ctrlc = { version = "3", features = ["termination"], optional = true }
+web-time = "1"
 chrono = { version = "0.4", optional = true, default-features = false, features = ["clock"] }
 eframe = { version = "0.33", optional = true, default-features = false, features = ["glow", "default_fonts", "accesskit"] }
+png = { version = "0.18", optional = true }
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "=0.2.130", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+js-sys = { version = "0.3", optional = true }
+web-sys = { version = "0.3", optional = true, features = ["Window", "Document", "Storage", "WebSocket", "BinaryType", "MessageEvent", "HtmlCanvasElement", "Location", "console"] }
+getrandom = { version = "0.3", features = ["wasm_js"] }
+getrandom_02 = { package = "getrandom", version = "0.2", features = ["js"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
@@ -65,6 +82,14 @@ egui_kittest = { version = "0.33", features = ["eframe", "wgpu"] }
 name = "window"
 required-features = ["gui"]
 
+[[test]]
+name = "consensus"
+required-features = ["node"]
+
+[[test]]
+name = "network"
+required-features = ["node"]
+
 [profile.release]
 opt-level = 3
 lto = "thin"
@@ -77,3 +102,7 @@ overflow-checks = true
 opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
+
+[[test]]
+name = "light"
+required-features = ["node"]

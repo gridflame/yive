@@ -19,6 +19,7 @@ fn config(name: &str, peers: &[&Arc<Node>]) -> Config {
         threads: Some(2),
         solo: false,
         server: false,
+        wallet_port: None,
     }
 }
 fn node(name: &str, peers: &[&Arc<Node>]) -> Arc<Node> {

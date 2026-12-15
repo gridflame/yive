@@ -90,7 +90,10 @@ impl Params {
             halving: 200_000,
             seeds: &["seed.yive.org", "seed2.yive.org"],
             // Add a settled block (over 100 deep) with each release.
-            checkpoints: &[(50, "41ad492f57c7c988fcb4401d4d3622785bcca3eb9fa3862459ea19ff4eb55a31")],
+            checkpoints: &[
+                (50, "41ad492f57c7c988fcb4401d4d3622785bcca3eb9fa3862459ea19ff4eb55a31"),
+                (75, "6e6c1ba32c60e2ea6474188c3598d2c98b5df4a68322cd7e6a8120a0de1d6b34"),
+            ],
             deployments: &[],
             signal_window: 2016,
             signal_threshold: 1815,

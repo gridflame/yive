@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Yive web wallet</title>
+<meta name="description" content="Send and receive Yive in your browser. Keys stay on your device.">
+<meta name="theme-color" content="#000000">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/assets/wallet.css">
+<link rel="modulepreload" href="/pkg/yive.js">
+<script type="module" src="/assets/main.js"></script>
+</head>
+<body>
+<canvas id="yive"></canvas>
+<div id="loading" role="status">
+  <img src="/assets/icon.svg" alt="" width="56" height="56">
+  <p id="loading-text">Loading the Yive wallet…</p>
+  <noscript><p>The wallet needs JavaScript and WebAssembly.</p></noscript>
+</div>
+</body>
+</html>

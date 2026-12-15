@@ -3,7 +3,6 @@
 //! Keys are derived from a 32-byte seed, so a 24-word phrase written down once
 //! backs up every address the wallet will ever use. The seed is only held in
 //! memory while signing if the wallet has a passphrase.
-use crate::chain::{Chain, Reject};
 use crate::crypto::{self, KeyPair, OUTPUT_V0};
 use crate::params::*;
 use crate::ser::Codec;
@@ -11,7 +10,6 @@ use crate::types::*;
 use chacha20poly1305::{aead::Aead, KeyInit, XChaCha20Poly1305};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
@@ -24,6 +22,25 @@ const TRAIL: usize = 300;
 /// Format 2 stored 19 bytes, too few, so its hashes are made again from the seed.
 const FORMAT: u32 = 3;
 type Seed = Zeroizing<[u8; 32]>;
+
+/// What the wallet needs from the chain it follows: the node's own chain on a
+/// desktop, or checked headers and downloaded blocks in the browser.
+pub trait ChainView {
+    fn height(&self) -> u32;
+    fn hash_at(&self, height: u32) -> Option<Hash>;
+    fn is_active(&self, hash: &Hash) -> bool;
+    /// The block at `height` on the active chain, or None if it is not here yet.
+    fn block_at(&self, height: u32) -> Result<Option<Block>, String>;
+}
+
+/// What happened when one of our unconfirmed payments was offered again.
+pub enum Submit {
+    Accepted,
+    /// It can no longer go into a block, for example because it was double spent.
+    Refused,
+    /// Could not tell right now.
+    Later,
+}
 
 #[derive(Serialize, Deserialize, Clone)]
 enum StoredSeed {
@@ -114,7 +131,14 @@ pub struct Wallet {
     dirty: bool,
     /// Changes whenever something visible to the user may have changed.
     rev: u64,
-    last_save: std::time::Instant,
+    last_save: web_time::Instant,
+    /// False until a new wallet may be written. A browser wallet is only stored
+    /// once it has a passphrase.
+    keep: bool,
+    /// Argon2id memory (KiB) and passes for a new passphrase.
+    kdf: (u32, u32),
+    /// Made on this visit rather than opened or restored, so it has no past to find.
+    pub new: bool,
 }
 
 fn to_seed(b: &[u8]) -> Result<Seed, String> {
@@ -149,8 +173,15 @@ pub fn seed_from_words(words: &str) -> Result<Seed, String> {
 
 impl Wallet {
     pub fn open(path: PathBuf, params: &Params) -> Result<Wallet, String> {
-        let d = if path.exists() {
-            let text = Zeroizing::new(std::fs::read_to_string(&path).map_err(|e| format!("Cannot read wallet: {e}"))?);
+        Self::open_with(path, params, true)
+    }
+    /// Open a wallet, or make one. With `keep_new` false a new wallet is not
+    /// written anywhere until it is given a passphrase.
+    pub fn open_with(path: PathBuf, params: &Params, keep_new: bool) -> Result<Wallet, String> {
+        let stored = crate::store::read(&path).map_err(|e| format!("Cannot read wallet: {e}"))?;
+        let new = stored.is_none();
+        let d = if let Some(bytes) = stored {
+            let text = Zeroizing::new(String::from_utf8(bytes).map_err(|_| format!("{} is damaged.", path.display()))?);
             let d: Data = serde_json::from_str(&text).map_err(|e| {
                 format!("{} is damaged ({e}). It has not been changed. Restore it from a backup.", path.display())
             })?;
@@ -173,12 +204,32 @@ impl Wallet {
             txs: HashMap::new(),
             dirty: true,
             rev: 0,
-            last_save: std::time::Instant::now(),
+            last_save: web_time::Instant::now(),
+            keep: !new || keep_new,
+            kdf: (256 * 1024, 3),
+            new,
         };
         w.reindex()?;
         w.top_up(None)?;
         w.save()?;
         Ok(w)
+    }
+
+    /// Use a lighter passphrase stretch, for devices without memory to spare.
+    pub fn set_kdf(&mut self, mem_kib: u32, passes: u32) {
+        self.kdf = (mem_kib, passes);
+    }
+    /// Whether the wallet is written to storage yet.
+    pub fn is_kept(&self) -> bool {
+        self.keep
+    }
+    /// Start following the chain at `height` instead of at the beginning. Only for
+    /// a wallet just made, which cannot have been paid in any earlier block.
+    pub fn start_at(&mut self, height: u32, hash: Hash) {
+        if self.new && self.d.trail.is_empty() && self.d.txs.is_empty() {
+            self.d.trail.push((height, hash.to_string()));
+            self.touch();
+        }
     }
 
     fn fresh(network: &str, seed: &Seed) -> Data {
@@ -234,7 +285,10 @@ impl Wallet {
         let seed = seed_from_words(words)?;
         self.save()?;
         let backup = self.path.with_file_name(format!("wallet-replaced-{}.dat", crate::now()));
-        std::fs::copy(&self.path, &backup).map_err(|e| format!("Could not back up the current wallet: {e}"))?;
+        if self.keep {
+            crate::store::copy(&self.path, &backup).map_err(|e| format!("Could not back up the current wallet: {e}"))?;
+        }
+        self.new = false;
         self.d = Self::fresh(params.name, &seed);
         self.touch();
         self.reindex()?;
@@ -255,20 +309,13 @@ impl Wallet {
 
     /// Write atomically: a crash leaves either the old file or the new one.
     pub fn save(&mut self) -> Result<(), String> {
-        let err = |e: std::io::Error| format!("Cannot save wallet: {e}");
-        let tmp = self.path.with_extension("tmp");
+        if !self.keep {
+            return Ok(());
+        }
         let text = Zeroizing::new(serde_json::to_vec(&self.d).map_err(|e| e.to_string())?);
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-        let mut f = opts.open(&tmp).map_err(err)?;
-        f.write_all(&text).map_err(err)?;
-        f.sync_all().map_err(err)?;
-        drop(f);
-        std::fs::rename(&tmp, &self.path).map_err(err)?;
+        crate::store::write(&self.path, &text, true).map_err(|e| format!("Cannot save wallet: {e}"))?;
         self.dirty = false;
-        self.last_save = std::time::Instant::now();
+        self.last_save = web_time::Instant::now();
         Ok(())
     }
     /// Save scan progress occasionally. Losing it only means rescanning.
@@ -281,7 +328,7 @@ impl Wallet {
     }
     pub fn backup_to(&mut self, dest: &Path) -> Result<(), String> {
         self.save()?;
-        std::fs::copy(&self.path, dest).map(|_| ()).map_err(|e| format!("Backup failed: {e}"))
+        crate::store::copy(&self.path, dest).map_err(|e| format!("Backup failed: {e}"))
     }
 
     // ---- seed and keys -------------------------------------------------------
@@ -316,7 +363,7 @@ impl Wallet {
         }
         let seed = self.seed(old)?;
         let (salt, nonce) = (crypto::random_bytes::<16>(), crypto::random_bytes::<24>());
-        let (mem_kib, passes) = (256 * 1024, 3);
+        let (mem_kib, passes) = self.kdf;
         let key = stretch(new, &salt, mem_kib, passes)?;
         let data = XChaCha20Poly1305::new((&*key).into())
             .encrypt((&nonce).into(), &seed[..])
@@ -329,6 +376,7 @@ impl Wallet {
             passes,
         };
         self.top_up(Some(&seed))?;
+        self.keep = true;
         self.save()
     }
 
@@ -340,7 +388,6 @@ impl Wallet {
 
     /// Keep `POOL` unused keys ready. Does nothing if the seed is locked.
     fn top_up(&mut self, seed: Option<&Seed>) -> Result<(), String> {
-        use rayon::prelude::*;
         let want = self.d.next as usize + POOL;
         let have = self.d.programs.len();
         // Refill in batches, so this is not repeated for every new address.
@@ -356,8 +403,15 @@ impl Wallet {
                 &owned
             }
         };
-        let new: Vec<crypto::Program> =
-            (have as u32..want as u32).into_par_iter().map(|i| KeyPair::derive(seed, i).program()).collect();
+        let range = have as u32..want as u32;
+        let make = |i| KeyPair::derive(seed, i).program();
+        // Spread over every core where there are threads; a browser does them in turn.
+        #[cfg(feature = "node")]
+        let new: Vec<crypto::Program> = rayon::prelude::ParallelIterator::collect(
+            rayon::prelude::ParallelIterator::map(rayon::prelude::IntoParallelIterator::into_par_iter(range), make),
+        );
+        #[cfg(not(feature = "node"))]
+        let new: Vec<crypto::Program> = range.map(make).collect();
         for p in new {
             self.by_program.insert(p, self.d.programs.len() as u32);
             self.d.programs.push(hex::encode(p));
@@ -474,7 +528,7 @@ impl Wallet {
     }
 
     /// Scan up to `max` blocks. Returns true once level with the chain tip.
-    pub fn sync(&mut self, chain: &Chain, max: usize) -> Result<bool, Reject> {
+    pub fn sync(&mut self, chain: &impl ChainView, max: usize) -> Result<bool, String> {
         // Step back over blocks that are no longer on the active chain.
         let before = self.d.trail.len();
         while let Some((_, h)) = self.d.trail.last() {
@@ -504,7 +558,7 @@ impl Wallet {
         let mut next = self.scanned_height().map_or(0, |h| h + 1);
         for _ in 0..max {
             let Some(hash) = chain.hash_at(next) else { break };
-            let Some(block) = chain.read_block(&hash)? else { break };
+            let Some(block) = chain.block_at(next)? else { break };
             for tx in &block.txs {
                 self.record(tx, Some(next), block.header.time);
             }
@@ -520,7 +574,7 @@ impl Wallet {
 
     /// Put our unconfirmed transactions back in the memory pool. Returns the ones
     /// to announce, and flags any that can no longer confirm.
-    pub fn resubmit(&mut self, chain: &mut Chain) -> Vec<Hash> {
+    pub fn resubmit(&mut self, mut submit: impl FnMut(&Tx) -> Submit) -> Vec<Hash> {
         let mut pending: Vec<(u64, Hash)> = vec![];
         for (id, t) in &self.d.txs {
             if t.height.is_none() {
@@ -530,13 +584,13 @@ impl Wallet {
         pending.sort();
         let mut out = vec![];
         for (_, id) in pending {
-            let dead = match chain.add_tx(self.txs[&id].clone()) {
-                Ok(_) | Err(Reject::Duplicate) => {
+            let dead = match submit(&self.txs[&id]) {
+                Submit::Accepted => {
                     out.push(id);
                     false
                 }
-                Err(Reject::Db(_)) => continue,
-                Err(_) => true,
+                Submit::Later => continue,
+                Submit::Refused => true,
             };
             let t = self.d.txs.get_mut(&id.to_string()).unwrap();
             if t.dead != dead {
