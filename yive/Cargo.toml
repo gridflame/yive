@@ -59,7 +59,7 @@ tungstenite = { version = "0.30.0", default-features = false, features = ["hands
 wasm-bindgen = { version = "=0.2.130", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 js-sys = { version = "0.3", optional = true }
-web-sys = { version = "0.3", optional = true, features = ["Window", "Document", "Storage", "WebSocket", "BinaryType", "MessageEvent", "HtmlCanvasElement", "Location", "console", "Navigator", "Clipboard"] }
+web-sys = { version = "0.3", optional = true, features = ["Window", "Document", "Storage", "WebSocket", "BinaryType", "MessageEvent", "HtmlCanvasElement", "Location", "console", "Navigator", "Clipboard", "Element", "HtmlElement", "CssStyleDeclaration"] }
 getrandom = { version = "0.3", features = ["wasm_js"] }
 getrandom_02 = { package = "getrandom", version = "0.2", features = ["js"] }
 
@@ -69,7 +69,7 @@ libc = "0.2"
 eframe = { version = "0.33", optional = true, default-features = false, features = ["x11"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [build-dependencies]
 winresource = "0.1"

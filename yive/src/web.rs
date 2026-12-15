@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use wasm_bindgen::prelude::*;
 use web_time::Instant;
+use zeroize::Zeroize;
 
 /// The server the page talks to. The page's security policy allows only this one.
 const SERVER: &str = "wss://seed2.yive.org/light";
@@ -457,6 +458,15 @@ impl Host for Light {
     fn must_secure(&self) -> bool {
         !self.wallet.lock().is_kept()
     }
+    fn native_field(&self, ctx: &eframe::egui::Context, id: eframe::egui::Id, rect: eframe::egui::Rect, f: gui::NativeField<'_>) -> Option<bool> {
+        Some(fields::show(ctx, id, rect, f))
+    }
+    fn fields_begin(&self) {
+        fields::begin();
+    }
+    fn fields_end(&self, hide_all: bool) {
+        fields::end(hide_all);
+    }
     fn read_clipboard(&self, done: Box<dyn FnOnce(String) + Send>) {
         let Some(w) = web_sys::window() else { return };
         // The browser may ask first. Nothing happens if it is refused.
@@ -489,4 +499,107 @@ fn console_panic() {
     std::panic::set_hook(Box::new(|info| {
         web_sys::console::error_1(&JsValue::from_str(&info.to_string()));
     }));
+}
+
+/// Real browser text boxes laid over the window's fields. A field drawn on the
+/// canvas gets none of the system's own text handling: no long-press Paste on a
+/// phone, no right-click menu, no password manager. These boxes have all of it.
+mod fields {
+    use super::*;
+    use eframe::egui;
+    use std::collections::HashMap;
+
+    struct Field {
+        el: web_sys::HtmlElement,
+        /// The value last seen in, or put in, the box.
+        last: String,
+        used: bool,
+    }
+
+    thread_local! {
+        static FIELDS: RefCell<HashMap<u64, Field>> = RefCell::new(HashMap::new());
+    }
+
+    fn value(el: &web_sys::HtmlElement) -> String {
+        js_sys::Reflect::get(el, &"value".into()).ok().and_then(|v| v.as_string()).unwrap_or_default()
+    }
+    fn set_value(el: &web_sys::HtmlElement, v: &str) {
+        let _ = js_sys::Reflect::set(el, &"value".into(), &v.into());
+    }
+
+    fn make(multiline: bool) -> Option<web_sys::HtmlElement> {
+        let doc = web_sys::window()?.document()?;
+        let el: web_sys::HtmlElement = doc.create_element(if multiline { "textarea" } else { "input" }).ok()?.dyn_into().ok()?;
+        el.set_class_name("yf");
+        for (k, v) in [("autocapitalize", "off"), ("autocorrect", "off"), ("spellcheck", "false")] {
+            let _ = el.set_attribute(k, v);
+        }
+        doc.body()?.append_child(&el).ok()?;
+        Some(el)
+    }
+
+    pub fn begin() {
+        FIELDS.with(|f| f.borrow_mut().values_mut().for_each(|x| x.used = false));
+    }
+
+    /// Place and update the box for `id`. Returns whether it has focus.
+    pub fn show(ctx: &egui::Context, id: egui::Id, rect: egui::Rect, f: gui::NativeField<'_>) -> bool {
+        let key = id.value();
+        FIELDS.with(|all| {
+            let mut all = all.borrow_mut();
+            if !all.contains_key(&key) {
+                let Some(el) = make(f.multiline) else { return false };
+                all.insert(key, Field { el, last: String::new(), used: false });
+            }
+            let x = all.get_mut(&key).unwrap();
+            x.used = true;
+            let el = &x.el;
+            let _ = el.set_attribute("type", if f.password { "password" } else { "text" });
+            let _ = el.set_attribute("autocomplete", f.autocomplete);
+            let _ = el.set_attribute("placeholder", f.hint);
+            // Typing in the box wins; otherwise the window may have changed the text.
+            let now = value(el);
+            if now != x.last {
+                f.text.zeroize();
+                *f.text = now.clone();
+                x.last = now;
+            } else if *f.text != x.last {
+                set_value(el, f.text);
+                x.last = f.text.clone();
+            }
+            // One point is one CSS pixel at the browser's own zoom.
+            let k = ctx.zoom_factor();
+            let st = el.style();
+            for (p, v) in [
+                ("left", rect.left() * k),
+                ("top", rect.top() * k),
+                ("width", rect.width() * k),
+                ("height", rect.height() * k),
+            ] {
+                let _ = st.set_property(p, &format!("{v}px"));
+            }
+            let _ = st.set_property("display", "block");
+            let doc = web_sys::window().and_then(|w| w.document());
+            let focused = doc.and_then(|d| d.active_element()).is_some_and(|a| a == **el);
+            if focused {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
+            focused
+        })
+    }
+
+    /// Hide boxes not shown this frame, and empty them: they may hold a passphrase.
+    pub fn end(hide_all: bool) {
+        FIELDS.with(|all| {
+            for x in all.borrow_mut().values_mut() {
+                if !x.used || hide_all {
+                    let _ = x.el.style().set_property("display", "none");
+                }
+                if !x.used && !x.last.is_empty() {
+                    set_value(&x.el, "");
+                    x.last.zeroize();
+                }
+            }
+        })
+    }
 }
