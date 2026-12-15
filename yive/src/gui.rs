@@ -274,6 +274,8 @@ enum Dialog {
     Message(String, String),
     /// The browser wallet's first screen: make a wallet or restore one.
     Welcome,
+    /// Check before replacing the address shown.
+    NewAddress,
 }
 
 enum Done {
@@ -895,10 +897,7 @@ impl<H: Host> App<H> {
             self.copy_button(ui, &addr);
             let new = ui.add(egui::Button::new("New").min_size(vec2(76.0, 0.0)));
             if new.on_hover_text("Make a fresh address. Old ones keep working.").clicked() {
-                if let Err(e) = self.host.wallet().lock().new_address("") {
-                    self.dialog = Dialog::Message("No new address".into(), e);
-                }
-                self.s.address = self.host.wallet().lock().receive_address();
+                self.open(Dialog::NewAddress);
             }
         });
     }
@@ -1651,6 +1650,23 @@ impl<H: Host> App<H> {
                             self.job(ctx, move |h, tx| {
                                 let _ = tx.send(Done::Restored(h.wallet().lock().restore(&w, h.params())));
                             });
+                        }
+                        close |= ui.button("Cancel").clicked();
+                    });
+                }
+                Dialog::NewAddress => {
+                    ui.heading("Make a new address?");
+                    para(ui, "Your address will change to a new one. Your current address keeps working: anything sent to it still arrives in this wallet, and you can find it under Address book > Your own addresses.");
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if primary(ui, true, "Make a new address") {
+                            match self.host.wallet().lock().new_address("") {
+                                Ok(a) => {
+                                    self.s.address = a;
+                                    close = true;
+                                }
+                                Err(e) => next = Some(Dialog::Message("No new address".into(), e)),
+                            }
                         }
                         close |= ui.button("Cancel").clicked();
                     });
