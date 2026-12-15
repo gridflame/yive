@@ -1416,15 +1416,8 @@ impl<H: Host> App<H> {
                             ui.separator();
                         }
                         ui.collapsing("Your own addresses", |ui| {
-                            // The browser cannot mine, so a browser wallet's mining address
-                            // is only worth showing once it has been paid, as it is when the
-                            // wallet was restored from the program's recovery phrase.
-                            let mined = self.s.history.iter().any(|t| t.kind == "mined" || t.counterparty == "Mining");
                             let narrow = self.narrow;
                             for (a, l) in self.s.addresses.clone() {
-                                if !self.host.can_mine() && l == "Mining" && !mined {
-                                    continue;
-                                }
                                 ui.horizontal(|ui| {
                                     self.copy_button(ui, &a);
                                     if narrow {
