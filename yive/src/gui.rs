@@ -169,7 +169,7 @@ pub fn run(node: Arc<Node>) -> Result<(), String> {
         include_bytes!("../assets/coin-256.png")
     };
     let icon = eframe::icon_data::from_png_bytes(png).map_err(|e| e.to_string())?;
-    let title = if node.params.name == "main" { "yive".to_string() } else { format!("yive [{}]", node.params.name) };
+    let title = if node.params.name == "main" { "Yive".to_string() } else { format!("Yive [{}]", node.params.name) };
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(&title)
@@ -486,11 +486,11 @@ impl App {
                 Done::Phrase(Ok(p)) => self.open(Dialog::Phrase(p)),
                 Done::Encrypted(Ok(())) => self.open(Dialog::Message(
                     "Passphrase set".into(),
-                    "You will need it every time you send yive. If you forget it, only your 24-word recovery phrase can get your yive back.".into(),
+                    "You will need it every time you send Yive. If you forget it, only your 24-word recovery phrase can get your Yive back.".into(),
                 )),
                 Done::Restored(Ok(old)) => self.open(Dialog::Message(
                     "Wallet restored".into(),
-                    format!("Now looking through the block chain for your yive. The wallet you had before was saved as {}.", old.display()),
+                    format!("Yive is now looking through the block chain for your Yive. The wallet you had before was saved as {}.", old.display()),
                 )),
                 Done::Prepared(Err(e))
                 | Done::Sent(Err(e))
@@ -548,7 +548,7 @@ impl App {
                 if ui.button("Connections").clicked() {
                     self.open(Dialog::Peers);
                 }
-                if ui.button("About yive").clicked() {
+                if ui.button("About Yive").clicked() {
                     self.open(Dialog::About);
                 }
             });
@@ -568,7 +568,7 @@ impl App {
                 if ui.button("Address book").clicked() {
                     self.open(Dialog::Book);
                 }
-                if primary(ui, true, "Send yive") {
+                if primary(ui, true, "Send Yive") {
                     self.open(Dialog::Send);
                 }
             });
@@ -596,12 +596,12 @@ impl App {
             if !more.is_empty() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(dim(more.join("   ")))
-                        .on_hover_text("Newly mined yive unlocks after 100 more blocks are mined. Until then it cannot be spent.");
+                        .on_hover_text("Newly mined Yive unlocks after 100 more blocks are mined. Until then it cannot be spent.");
                 });
             }
         });
         ui.add_space(4.0);
-        ui.label(dim("Your yive address"));
+        ui.label(dim("Your Yive address"));
         ui.horizontal(|ui| {
             let addr = self.s.address.clone();
             let w = ui.available_width() - 76.0 - 76.0 - 16.0;
@@ -651,7 +651,7 @@ impl App {
             show(ui, "Someone may be trying to reverse payments. Wait before accepting any, and check yive.org.", None);
         }
         if !self.settings.phrase_seen && !self.s.history.is_empty()
-            && show(ui, "Write down your recovery phrase. Without it, a broken disk means lost yive.", Some("Show phrase"))
+            && show(ui, "Write down your recovery phrase. Without it, a broken disk means lost Yive.", Some("Show phrase"))
         {
             self.open(Dialog::AskPhrase);
         }
@@ -824,7 +824,7 @@ impl App {
             match &mut d {
                 Dialog::None => {}
                 Dialog::Send => {
-                    ui.heading("Send yive");
+                    ui.heading("Send Yive");
                     ui.label(dim("Pay to"));
                     ui.horizontal(|ui| {
                         ui.menu_button("Address book", |ui| {
@@ -961,10 +961,10 @@ impl App {
                 Dialog::Options => {
                     ui.heading("Options");
                     let mut on = self.node.miner.enabled();
-                    if ui.checkbox(&mut on, "Mine yive").changed() {
+                    if ui.checkbox(&mut on, "Mine Yive").changed() {
                         self.set_generate(on);
                     }
-                    para(ui, "Your computer competes to find the next block. Whoever finds it earns the new yive and the fees in it.");
+                    para(ui, "Your computer competes to find the next block. Whoever finds it earns the new Yive and the fees in it.");
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         ui.label("Processor threads");
@@ -984,7 +984,7 @@ impl App {
                     ui.heading("Connections");
                     egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]).show(ui, |ui| {
                         if self.s.peers.is_empty() {
-                            para(ui, "Looking for other yive users. If this takes long, check your internet connection and firewall.");
+                            para(ui, "Looking for other Yive users. If this takes long, check your internet connection and firewall.");
                         }
                         for p in &self.s.peers {
                             ui.label(RichText::new(&p.addr).color(WHITE));
@@ -1028,7 +1028,7 @@ impl App {
                 }
                 Dialog::Detail(t) => {
                     ui.heading(match t.kind {
-                        "mined" => "Mined yive",
+                        "mined" => "Mined Yive",
                         "sent" => "Payment sent",
                         "received" => "Payment received",
                         _ => "Payment to yourself",
@@ -1059,14 +1059,14 @@ impl App {
                         para(ui, "Wait for 6 confirmations before you hand anything over. Until then this payment could still be replaced.");
                     }
                     if t.dead {
-                        para(ui, "The yive in this payment was spent by another payment, so this one can no longer go through.");
+                        para(ui, "The Yive in this payment was spent by another payment, so this one can no longer go through.");
                     }
                     ui.add_space(6.0);
                     close = primary(ui, true, "Done");
                 }
                 Dialog::AskPhrase => {
                     ui.heading("Recovery phrase");
-                    para(ui, "The next screen shows 24 words. Anyone who sees them can take your yive, so make sure nobody is watching and your screen is not being shared.");
+                    para(ui, "The next screen shows 24 words. Anyone who sees them can take your Yive, so make sure nobody is watching and your screen is not being shared.");
                     self.pass_field(ui);
                     self.error_line(ui);
                     ui.add_space(6.0);
@@ -1205,12 +1205,12 @@ pub fn alert(msg: &str) {
     unsafe {
         use windows_sys::Win32::UI::WindowsAndMessaging::*;
         let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-        MessageBoxW(std::ptr::null_mut(), w(msg).as_ptr(), w("yive").as_ptr(), MB_OK | MB_ICONERROR);
+        MessageBoxW(std::ptr::null_mut(), w(msg).as_ptr(), w("Yive").as_ptr(), MB_OK | MB_ICONERROR);
     }
     #[cfg(target_os = "linux")]
     for (cmd, args) in [
-        ("zenity", vec!["--error", "--no-markup", "--title=yive", "--text", msg]),
-        ("kdialog", vec!["--title", "yive", "--error", msg]),
+        ("zenity", vec!["--error", "--no-markup", "--title=Yive", "--text", msg]),
+        ("kdialog", vec!["--title", "Yive", "--error", msg]),
         ("xmessage", vec!["-center", msg]),
     ] {
         if std::process::Command::new(cmd).args(args).status().is_ok() {

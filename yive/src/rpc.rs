@@ -218,7 +218,7 @@ pub fn call(node: &Arc<Node>, method: &str, p: &[String]) -> Result<Value, Strin
         }
         "stop" => {
             node.request_stop();
-            json!("Stopping yive")
+            json!("Yive is stopping")
         }
         _ => return Err(format!("Unknown command '{method}'. Try help.")),
     })
@@ -239,9 +239,9 @@ fn tx_json(node: &Node, t: &Tx) -> Value {
 /// Send one command to a running node.
 pub fn client(params: &Params, datadir: &std::path::Path, args: &[String]) -> Result<Value, String> {
     use std::io::{Read, Write};
-    let cookie = std::fs::read_to_string(datadir.join(".cookie")).map_err(|_| "No running copy of yive was found.")?;
+    let cookie = std::fs::read_to_string(datadir.join(".cookie")).map_err(|_| "Yive does not seem to be running.")?;
     let body = json!({"method": args[0], "params": &args[1..]}).to_string();
-    let mut s = std::net::TcpStream::connect(("127.0.0.1", params.rpc_port)).map_err(|_| "No running copy of yive was found.")?;
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", params.rpc_port)).map_err(|_| "Yive does not seem to be running.")?;
     write!(
         s,
         "POST / HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {cookie}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -250,7 +250,7 @@ pub fn client(params: &Params, datadir: &std::path::Path, args: &[String]) -> Re
     .map_err(|e| e.to_string())?;
     let mut text = String::new();
     s.read_to_string(&mut text).map_err(|e| e.to_string())?;
-    let (head, body) = text.split_once("\r\n\r\n").ok_or("bad reply from yive")?;
+    let (head, body) = text.split_once("\r\n\r\n").ok_or("bad reply from Yive")?;
     // Large replies may arrive in chunks.
     let body = if head.to_lowercase().contains("transfer-encoding: chunked") { dechunk(body) } else { body.to_string() };
     let v: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;

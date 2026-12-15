@@ -142,7 +142,7 @@ impl<E: Into<Reject>> From<E> for SwitchError {
 impl Chain {
     pub fn open(params: Params, path: &Path) -> Result<Chain, String> {
         let db = Database::builder().set_cache_size(256 << 20).create(path).map_err(|e| match e {
-            redb::DatabaseError::DatabaseAlreadyOpen => "Another copy of yive is already using this data folder.".to_string(),
+            redb::DatabaseError::DatabaseAlreadyOpen => "Another copy of Yive is already using this data folder.".to_string(),
             e => format!("Cannot open {}: {e}", path.display()),
         })?;
         let mut c = Chain {
@@ -190,8 +190,8 @@ impl Chain {
             if meta.get("format")?.is_none_or(|f| f.value() != [4u8]) {
                 if headers.len()? > 1 {
                     return Err(Reject::Soft(
-                        "This block chain was made by a test version of yive from before 0.4.0 and cannot be used. \
-                         Delete chain.db from the data folder and open yive again. Keep wallet.dat."
+                        "This block chain was made by a test version of Yive from before 0.4.0 and cannot be used. \
+                         Delete chain.db from the data folder and open Yive again. Keep wallet.dat."
                             .into(),
                     ));
                 }
@@ -841,7 +841,7 @@ impl Chain {
         let mut spent = vec![];
         for i in &e.tx.inputs {
             if self.mempool.spent.contains_key(&i.prev) {
-                return Err(Reject::Soft("this yive is already being spent by another payment".into()));
+                return Err(Reject::Soft("this Yive is already being spent by another payment".into()));
             }
             let coin = match self.mempool.output(&i.prev) {
                 Some(out) => Coin { out, height, coinbase: false },
@@ -853,7 +853,7 @@ impl Chain {
             spent.push(coin);
         }
         if let Some(c) = spent.iter().find(|c| c.coinbase && height < c.height + COINBASE_MATURITY) {
-            return Err(Reject::Soft(format!("mined yive unlocks at block {}", c.height + COINBASE_MATURITY)));
+            return Err(Reject::Soft(format!("mined Yive unlocks at block {}", c.height + COINBASE_MATURITY)));
         }
         e.fee = check_amounts(&e.tx, &spent, height)?;
         if e.fee < e.size as u64 * MIN_FEE_PER_BYTE {

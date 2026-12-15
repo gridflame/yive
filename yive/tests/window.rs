@@ -125,7 +125,7 @@ fn a_day_with_yive() {
 
     // Send.
     let shop = b.wallet.lock().receive_address();
-    click(&mut h, "Send yive");
+    click(&mut h, "Send Yive");
     fill(&mut h, 0, &shop);
     fill(&mut h, 1, "12.5");
     fill(&mut h, 2, "Coffee beans");
@@ -179,7 +179,7 @@ fn a_day_with_yive() {
     click(&mut h, "Settings");
     click(&mut h, "Options…");
     shot(&mut h, "12-options");
-    click(&mut h, "Mine yive");
+    click(&mut h, "Mine Yive");
     click(&mut h, "Done");
     until(&mut h, "Mining for");
     let t = Instant::now();
@@ -189,7 +189,7 @@ fn a_day_with_yive() {
     }
     a.miner.set_enabled(false);
     click(&mut h, "Help");
-    click(&mut h, "About yive");
+    click(&mut h, "About Yive");
     shot(&mut h, "13-about");
     click(&mut h, "Done");
     click(&mut h, "Help");

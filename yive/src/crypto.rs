@@ -114,7 +114,7 @@ pub fn encode_address(hrp: &str, version: u8, program: &[u8]) -> String {
 pub fn decode_address(hrp: &str, s: &str) -> Result<(u8, Vec<u8>), String> {
     use bech32::primitives::decode::CheckedHrpstring;
     let p = CheckedHrpstring::new::<bech32::Bech32m>(s.trim())
-        .map_err(|_| "That is not a valid yive address. Check it for typing errors.".to_string())?;
+        .map_err(|_| "That is not a valid Yive address. Check it for typing errors.".to_string())?;
     if p.hrp().to_lowercase() != hrp {
         return Err(format!("This address belongs to a different network (expected one starting with {hrp}1)."));
     }
@@ -124,7 +124,7 @@ pub fn decode_address(hrp: &str, s: &str) -> Result<(u8, Vec<u8>), String> {
         return Err("This address is empty.".into());
     };
     if version != OUTPUT_V0 {
-        return Err("This address needs a newer version of yive.".into());
+        return Err("This address needs a newer version of Yive.".into());
     }
     if data.len() != PROGRAM_CHARS {
         return Err("This address has the wrong length.".into());

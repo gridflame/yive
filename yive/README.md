@@ -1,4 +1,4 @@
-# yive
+# Yive
 
 Peer-to-peer electronic cash with post-quantum signatures. One program is the
 wallet, the node and the miner.
@@ -46,7 +46,7 @@ one server has to be running before anyone else can join.
    Save this as `/etc/systemd/system/yived.service`:
 
        [Unit]
-       Description=yive node
+       Description=Yive node
        Wants=network-online.target
        After=network-online.target
        [Service]
