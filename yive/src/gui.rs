@@ -46,6 +46,8 @@ struct Snapshot {
     mining_since: Option<Instant>,
     rate: f64,
     net_rate: f64,
+    /// Seconds per block lately, for unlock times. None while blocks have stopped.
+    pace: Option<f64>,
     difficulty: f64,
     upgrade: bool,
     contested: bool,
@@ -62,6 +64,11 @@ fn snapshot(node: &Node, last: &mut Option<(Hash, u64)>, old: &Snapshot) -> Snap
         s.net_rate = c.network_hashrate(120);
         s.difficulty = pow::difficulty(&node.params, c.next_bits());
         s.upgrade = c.unknown_rules;
+        // Without recent blocks to measure, assume the 10 minutes Yive aims for.
+        let pace = c.block_pace(crate::now()).unwrap_or(600.0);
+        let since = crate::now().saturating_sub(c.tip_entry().header.time);
+        let stopped = s.synced && since as f64 > (6.0 * pace).max(3600.0);
+        s.pace = (!stopped).then_some(pace);
         s.contested = c.is_contested();
         c.tip()
     };
@@ -277,18 +284,25 @@ fn rate(r: f64) -> String {
         r => format!("{r:.0} H/s"),
     }
 }
-/// Time until a mined coin with `confirmations` can be spent, short and long:
-/// ("16h", "about 16 hours"). Coins unlock once 100 blocks are built on them.
-fn until_unlock(confirmations: u32) -> (String, String) {
-    let mins = 100u32.saturating_sub(confirmations).max(1) * 10;
+/// When a mined coin with `confirmations` can be spent, short and long:
+/// ("in 16h", "in about 16 hours"). Coins unlock once 100 blocks are built on them,
+/// so the time is a guess from how fast blocks have been coming.
+fn until_unlock(confirmations: u32, pace: Option<f64>) -> (String, String) {
+    let Some(pace) = pace else {
+        return ("when mining resumes".into(), "when mining resumes".into());
+    };
+    let secs = 100u32.saturating_sub(confirmations).max(1) as f64 * pace;
+    let mins = ((secs / 60.0).round() as u32).max(1);
     if mins < 60 {
-        (format!("{mins}m"), format!("about {mins} minutes"))
-    } else {
+        (format!("in {mins}m"), format!("in about {mins} minute{}", if mins == 1 { "" } else { "s" }))
+    } else if mins < 48 * 60 {
         let h = (mins + 30) / 60;
-        (format!("{h}h"), format!("about {h} hour{}", if h == 1 { "" } else { "s" }))
+        (format!("in {h}h"), format!("in about {h} hour{}", if h == 1 { "" } else { "s" }))
+    } else {
+        let d = (mins + 720) / 1440;
+        (format!("in {d}d"), format!("in about {d} days"))
     }
 }
-
 /// "45s", "12m", "3h 05m", "2d 04h".
 fn duration(secs: u64) -> String {
     let (m, h, d) = (secs / 60, secs / 3600, secs / 86400);
@@ -303,11 +317,12 @@ fn when(t: u64) -> String {
     use chrono::TimeZone;
     chrono::Local.timestamp_opt(t as i64, 0).single().map(|d| d.format("%d %b %Y  %H:%M").to_string()).unwrap_or_default()
 }
-fn status(t: &HistoryItem) -> String {
+fn status(t: &HistoryItem, pace: Option<f64>) -> String {
     match t.confirmations {
         _ if t.dead => "Failed".into(),
         0 => "Processing".into(),
-        n if !t.mature => format!("Unlocks in {}", until_unlock(n).0),
+        _ if !t.mature && pace.is_none() => "Locked".into(),
+        n if !t.mature => format!("Unlocks {}", until_unlock(n, pace).0),
         n if n < 6 => format!("{n}/6 confirmed"),
         _ => "Confirmed".into(),
     }
@@ -533,16 +548,16 @@ impl App {
             if b.immature > 0 {
                 let locked: Vec<u32> =
                     self.s.history.iter().filter(|t| t.kind == "mined" && !t.mature && !t.dead).map(|t| t.confirmations).collect();
-                let next = until_unlock(locked.iter().copied().max().unwrap_or(0)).1;
+                let next = until_unlock(locked.iter().copied().max().unwrap_or(0), self.s.pace).1;
                 more.push(match locked.len() {
-                    0 | 1 => format!("{} unlocking in {next}", format_amount(b.immature)),
-                    _ => format!("{} unlocking, the next in {next}", format_amount(b.immature)),
+                    0 | 1 => format!("{} unlocking {next}", format_amount(b.immature)),
+                    _ => format!("{} unlocking, the next {next}", format_amount(b.immature)),
                 });
             }
             if !more.is_empty() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(dim(more.join("   ")))
-                        .on_hover_text("Newly mined coins unlock after 100 more blocks, about 17 hours. Until then they cannot be spent.");
+                        .on_hover_text("Newly mined coins unlock after 100 more blocks are mined. Until then they cannot be spent.");
                 });
             }
         });
@@ -659,6 +674,7 @@ impl App {
             return;
         }
         let mut clicked = None;
+        let pace = self.s.pace;
         ui.spacing_mut().item_spacing.y = 0.0;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 32.0, items.len(), |ui, range| {
             for t in &items[range] {
@@ -678,7 +694,7 @@ impl App {
                     };
                     p.with_clip_rect(clip.intersect(ui.clip_rect())).text(pos2(rect.left() + x, y), a, s, text(14.0), col);
                 };
-                cell(cols[0], Align2::LEFT_CENTER, status(t), cols[1] - 6.0);
+                cell(cols[0], Align2::LEFT_CENTER, status(t, pace), cols[1] - 6.0);
                 cell(cols[1], Align2::LEFT_CENTER, when(t.time), cols[2] - 6.0);
                 cell(cols[2], Align2::LEFT_CENTER, describe(t), cols[3] - 110.0);
                 if t.debit > 0 {
@@ -691,7 +707,7 @@ impl App {
                 // The row is painted, so describe it for screen readers.
                 resp.widget_info(|| {
                     let change = if t.debit > t.credit { format!("-{}", format_amount(t.debit)) } else { format!("+{}", format_amount(t.credit)) };
-                    let row = format!("{}, {}, {}, {change} YIVE", status(t), when(t.time), describe(t));
+                    let row = format!("{}, {}, {}, {change} YIVE", status(t, pace), when(t.time), describe(t));
                     egui::WidgetInfo::labeled(egui::WidgetType::Button, true, row)
                 });
                 if resp.clicked() {
@@ -975,7 +991,7 @@ impl App {
                         "received" => "Payment received",
                         _ => "Payment to yourself",
                     });
-                    let mut rows = vec![("Status", format!("{} ({} confirmations)", status(t), t.confirmations)), ("Date", when(t.time))];
+                    let mut rows = vec![("Status", format!("{} ({} confirmations)", status(t, self.s.pace), t.confirmations)), ("Date", when(t.time))];
                     if t.debit > 0 {
                         rows.push(("Paid", format!("{} YIVE", format_amount(t.debit - t.fee))));
                         rows.push(("Fee", format!("{} YIVE", format_amount(t.fee))));

@@ -673,3 +673,16 @@ fn random_forks_match_a_clean_replay() {
         assert_eq!(Chain::open(p.clone(), &d.join("chain.db")).unwrap().tip(), before);
     }
 }
+
+#[test]
+fn block_pace() {
+    use yive::chain::block_pace;
+    // Too few blocks, or a burst of blocks: no estimate.
+    assert_eq!(block_pace(&[0, 60, 120], 200), None);
+    assert_eq!(block_pace(&[0, 1, 2, 3, 4, 5, 6], 7), None);
+    // A block every 4 minutes.
+    let times: Vec<u64> = (0..37).map(|i| i * 240).collect();
+    assert_eq!(block_pace(&times, 36 * 240), Some(240.0));
+    // Blocks stop: the wait since the last one slows the pace.
+    assert_eq!(block_pace(&times, 72 * 240), Some(480.0));
+}

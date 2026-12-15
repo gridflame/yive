@@ -456,6 +456,13 @@ impl Chain {
         let secs = b.header.time.saturating_sub(a.header.time).max(1);
         (b.work - a.work).low_u128() as f64 / secs as f64
     }
+    /// Seconds per block lately, measured from the last 36 blocks up to now, so a
+    /// long wait since the last block counts too. None when there is too little to go on.
+    pub fn block_pace(&self, now: u64) -> Option<f64> {
+        let h = self.height();
+        let times: Vec<u64> = (h.saturating_sub(36).max(1)..=h).map(|i| self.index[&self.active[i as usize]].header.time).collect();
+        block_pace(&times, now)
+    }
     pub fn deployment_state(&self, d: &deploy::Deployment, prev: Hash) -> State {
         let p = &self.params;
         deploy::state(self, d, p.signal_window, p.signal_threshold, prev, &mut self.deploy_cache.borrow_mut())
@@ -1054,4 +1061,15 @@ fn disconnect_block(
         }
     }
     Ok(())
+}
+
+/// Seconds per block, given the times of recent blocks, oldest first. Needs 6 blocks
+/// spread over at least 10 minutes; a burst of blocks says little about the pace.
+pub fn block_pace(times: &[u64], now: u64) -> Option<f64> {
+    let (first, last) = (*times.first()?, *times.last()?);
+    let span = now.max(last).saturating_sub(first);
+    if times.len() < 6 || span < 600 {
+        return None;
+    }
+    Some(span as f64 / (times.len() - 1) as f64)
 }
