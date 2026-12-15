@@ -908,13 +908,20 @@ impl<H: Host> App<H> {
             egui::Frame::new().stroke(Stroke::new(1.0, WHITE)).corner_radius(4.0).inner_margin(egui::Margin::symmetric(12, 8)).show(
                 ui,
                 |ui| {
-                    ui.horizontal(|ui| {
-                        ui.set_min_width(ui.available_width());
-                        ui.label(RichText::new(msg).color(WHITE));
-                        if let Some(b) = button {
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| hit = ui.button(b).clicked());
+                    ui.set_min_width(ui.available_width());
+                    // Wrapped, so a long notice never makes the window wider than a phone.
+                    let text = egui::Label::new(RichText::new(msg).color(WHITE)).wrap();
+                    match button {
+                        None => drop(ui.add(text)),
+                        Some(b) => {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                hit = ui.button(b).clicked();
+                                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true), |ui| {
+                                    ui.add(text);
+                                });
+                            });
                         }
-                    });
+                    }
                 },
             );
             hit
@@ -1285,6 +1292,7 @@ impl<H: Host> App<H> {
         let width = (ctx.content_rect().width() - if self.narrow { 58.0 } else { 96.0 }).min(520.0);
         let resp = modal.show(ctx, |ui| {
             ui.set_width(width);
+            ui.set_max_width(width);
             match &mut d {
                 Dialog::None => {}
                 Dialog::Send => {
@@ -1393,7 +1401,7 @@ impl<H: Host> App<H> {
                                 ui.vertical(|ui| {
                                     ui.label(RichText::new(&n).font(bold(15.0)).color(WHITE));
                                     ui.add_space(-6.0);
-                                    ui.label(dim(format!("{}…{}", &a[..18], &a[a.len() - 10..])));
+                                    ui.label(dim(if self.narrow { short(&a, 12, 6) } else { short(&a, 18, 10) }));
                                 });
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     if ui.button("Remove").clicked() {
@@ -1408,11 +1416,30 @@ impl<H: Host> App<H> {
                             ui.separator();
                         }
                         ui.collapsing("Your own addresses", |ui| {
+                            // The browser cannot mine, so a browser wallet's mining address
+                            // is only worth showing once it has been paid, as it is when the
+                            // wallet was restored from the program's recovery phrase.
+                            let mined = self.s.history.iter().any(|t| t.kind == "mined" || t.counterparty == "Mining");
+                            let narrow = self.narrow;
                             for (a, l) in self.s.addresses.clone() {
+                                if !self.host.can_mine() && l == "Mining" && !mined {
+                                    continue;
+                                }
                                 ui.horizontal(|ui| {
                                     self.copy_button(ui, &a);
-                                    ui.label(format!("{}…{}", &a[..18], &a[a.len() - 10..]));
-                                    ui.label(dim(l));
+                                    if narrow {
+                                        // A phone has no room for the name beside the address.
+                                        ui.vertical(|ui| {
+                                            ui.label(short(&a, 12, 6));
+                                            if !l.is_empty() {
+                                                ui.add_space(-8.0);
+                                                ui.label(dim(l));
+                                            }
+                                        });
+                                    } else {
+                                        ui.label(short(&a, 18, 10));
+                                        ui.label(dim(l));
+                                    }
                                 });
                             }
                         });
@@ -1773,6 +1800,13 @@ fn coin(ui: &mut egui::Ui, size: f32) {
     paint_coin(ui.painter(), rect);
 }
 
+/// The start and end of an address, for lists.
+fn short(a: &str, head: usize, tail: usize) -> String {
+    if a.len() <= head + tail + 1 {
+        return a.to_string();
+    }
+    format!("{}…{}", &a[..head], &a[a.len() - tail..])
+}
 fn selection(ctx: &egui::Context, id: egui::Id) -> Option<egui::text::CCursorRange> {
     egui::TextEdit::load_state(ctx, id).and_then(|st| st.cursor.char_range())
 }
