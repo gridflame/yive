@@ -277,7 +277,6 @@ pub struct App<H: Host> {
     tx: mpsc::Sender<Done>,
     rx: mpsc::Receiver<Done>,
     copied: Option<(String, Instant)>,
-    coin: egui::TextureHandle,
     /// A phone-sized screen: fewer columns, buttons on their own rows.
     narrow: bool,
     /// The balance's side notes, moved below it on a narrow screen.
@@ -527,9 +526,6 @@ impl<H: Host> App<H> {
                 host.set_mining(true);
             }
         }
-        let img = egui::ColorImage::from_rgba_unmultiplied([256, 256], &decode_png(include_bytes!("../assets/coin-256.png")));
-        let opts = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
-        let coin = cc.egui_ctx.load_texture("coin", img, opts);
 
         let mut last = None;
         let first = snapshot(&*host, &mut last, &Snapshot::default());
@@ -571,7 +567,6 @@ impl<H: Host> App<H> {
             tx,
             rx,
             copied: None,
-            coin,
             narrow: false,
             more: String::new(),
             #[cfg(target_arch = "wasm32")]
@@ -728,7 +723,7 @@ impl<H: Host> App<H> {
             // The coin is centred on the lowercase letters of the wordmark, not on
             // the whole line of text, so it sits beside "yive" rather than above it.
             let (spot, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
-            egui::Image::new(&self.coin).paint_at(ui, spot.translate(vec2(0.0, COIN_DROP)));
+            paint_coin(ui.painter(), spot.translate(vec2(0.0, COIN_DROP)));
             ui.add_space(LOGO_GAP);
             ui.label(RichText::new("yive").font(black(36.0)).color(WHITE));
             if !self.narrow {
@@ -1234,7 +1229,7 @@ impl<H: Host> App<H> {
                 }
                 Dialog::About => {
                     ui.horizontal(|ui| {
-                        ui.add(egui::Image::new(&self.coin).fit_to_exact_size(vec2(56.0, 56.0)));
+                        coin(ui, 56.0);
                         ui.vertical(|ui| {
                             ui.label(RichText::new("yive").font(black(30.0)).color(WHITE));
                             ui.add_space(-8.0);
@@ -1406,7 +1401,7 @@ impl<H: Host> App<H> {
                 }
                 Dialog::Welcome => {
                     ui.horizontal(|ui| {
-                        ui.add(egui::Image::new(&self.coin).fit_to_exact_size(vec2(44.0, 44.0)));
+                        coin(ui, 44.0);
                         ui.add_space(LOGO_GAP);
                         ui.label(RichText::new("yive").font(black(30.0)).color(WHITE));
                     });
@@ -1482,13 +1477,25 @@ impl<H: Host> eframe::App for App<H> {
     }
 }
 
-/// RGBA pixels of an 8-bit RGBA picture.
-fn decode_png(b: &[u8]) -> Vec<u8> {
-    let mut r = png::Decoder::new(std::io::Cursor::new(b)).read_info().expect("bundled picture");
-    let mut buf = vec![0; r.output_buffer_size().expect("bundled picture")];
-    let info = r.next_frame(&mut buf).expect("bundled picture");
-    buf.truncate(info.buffer_size());
-    buf
+/// The Yive coin, drawn as shapes so it is sharp at any size and screen.
+/// Same design as assets/coin.svg, whose 512-unit coordinates are used here.
+fn paint_coin(p: &egui::Painter, rect: egui::Rect) {
+    let k = rect.width() / 512.0;
+    let at = |x: f32, y: f32| rect.min + vec2(x, y) * k;
+    let c = rect.center();
+    p.circle_filled(c, 256.0 * k, WHITE);
+    p.circle_stroke(c, 219.0 * k, Stroke::new(22.0 * k, BLACK));
+    // The Y, in convex pieces: the stem with the fork, then the two arms. The
+    // arms run a little into the stem so no seam shows where they meet.
+    let (dl, dr) = (vec2(91.9, 139.2).normalized() * 12.0, vec2(-91.9, 139.2).normalized() * 12.0);
+    let poly = |pts: Vec<egui::Pos2>| egui::Shape::convex_polygon(pts, BLACK, Stroke::NONE);
+    p.add(poly(vec![at(228.7, 284.2), at(257.6, 236.0), at(283.3, 284.2), at(283.3, 367.0), at(228.7, 367.0)]));
+    p.add(poly(vec![at(136.8, 145.0), at(199.5, 145.0), at(257.6, 236.0) + dl * k, at(228.7, 284.2) + dl * k]));
+    p.add(poly(vec![at(315.9, 145.0), at(375.2, 145.0), at(283.3, 284.2) + dr * k, at(257.6, 236.0) + dr * k]));
+}
+fn coin(ui: &mut egui::Ui, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    paint_coin(ui.painter(), rect);
 }
 
 #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]

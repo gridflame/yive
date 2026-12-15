@@ -26,9 +26,9 @@ default = ["gui"]
 # The full node: block chain, network, mining and the control port.
 node = ["dep:redb", "dep:rayon", "dep:tiny_http", "dep:ctrlc", "dep:tungstenite"]
 # The desktop window.
-gui = ["node", "dep:eframe", "dep:chrono", "dep:png"]
+gui = ["node", "dep:eframe", "dep:chrono"]
 # The browser wallet at wallet.yive.org: the same window without a node or mining.
-web = ["dep:eframe", "dep:chrono", "dep:png", "chrono/wasmbind", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys", "dep:web-sys"]
+web = ["dep:eframe", "dep:chrono", "chrono/wasmbind", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys", "dep:web-sys"]
 
 [dependencies]
 # Consensus critical: signature and proof-of-work libraries are pinned exactly.
@@ -52,7 +52,6 @@ ctrlc = { version = "3", features = ["termination"], optional = true }
 web-time = "1"
 chrono = { version = "0.4", optional = true, default-features = false, features = ["clock"] }
 eframe = { version = "0.33", optional = true, default-features = false, features = ["glow", "default_fonts", "accesskit"] }
-png = { version = "0.18", optional = true }
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

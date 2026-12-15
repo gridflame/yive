@@ -27,9 +27,10 @@ a:hover { text-decoration-thickness: 2px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; padding-block: 1.75rem; flex-wrap: wrap; }
 /* Same proportions as the program: the coin is a little taller than the wordmark
    and sits just above it, with a gap of a third of its width. */
-.logo { display: flex; align-items: flex-start; gap: .95rem; text-decoration: none; }
-.logo svg, .logo img { display: block; height: 2.5rem; width: auto; }
-.logo .coin { height: 2.9rem; margin-top: -.22rem; }
+.logo { display: flex; align-items: flex-start; gap: 15px; text-decoration: none; }
+.logo svg, .logo img { display: block; height: 40px; width: auto; }
+/* Whole pixels, so the thin ring stays sharp at normal zoom. */
+.logo .mark { width: 46px; height: 46px; margin-top: -4px; }
 nav { display: flex; flex-wrap: wrap; gap: .25rem 1.75rem; font-size: 1rem; }
 nav a { text-decoration: none; padding-block: .25rem; }
 nav a:hover { text-decoration: underline; }

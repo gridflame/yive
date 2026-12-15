@@ -4830,7 +4830,6 @@ dependencies = [
  "libc",
  "ml-dsa",
  "parking_lot",
- "png",
  "primitive-types",
  "rayon",
  "redb",
