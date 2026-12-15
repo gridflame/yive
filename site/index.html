@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yive: electronic cash you can mine at home</title>
+<meta name="description" content="Yive is peer-to-peer electronic cash with post-quantum signatures. Download one program to hold, send or mine it. 10 million coins only.">
+<link rel="canonical" href="https://yive.org/">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml" sizes="any">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preload" href="/assets/RedHatDisplay.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#000000">
+<meta property="og:title" content="Yive">
+<meta property="og:description" content="Peer-to-peer electronic cash with post-quantum signatures. 10 million coins, mined at home.">
+<meta property="og:image" content="https://yive.org/assets/card.png">
+<meta property="og:url" content="https://yive.org/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap top">
+  <a class="logo" href="/"><img src="/assets/yive.svg" width="83" height="40" alt="yive"></a>
+  <nav aria-label="Main">
+    <a href="#start">Get started</a>
+    <a href="#rules">The rules</a>
+    <a href="#signatures">Signatures</a>
+    <a href="#downloads">Downloads</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="wrap hero">
+    <div>
+      <h1>Electronic cash you can mine at home</h1>
+      <p class="lead">Yive is digital money with no central bank or company in charge. Once you run the program you have the choice of holding, sending or mining Yive. It is designed to stay safe even from quantum computers.</p>
+      <p class="actions">
+        <a class="button" href="/download/yive.exe" download>Download for Windows</a>
+        <a class="button line" href="/download/yive-linux-x64.tar.gz" download>Download for Linux</a>
+        <span class="fine">Version <span data-r="version">0.5.5</span>, for Windows 11 or 10 (<span data-r="exe-size">9.3 MB</span>) or a 64-bit Linux desktop.<br><a href="#downloads">Check the file or get other versions</a></span>
+      </p>
+    </div>
+    <img class="coin" src="/assets/coin.svg" width="400" height="400" alt="The Yive coin: white with a black outline and a capital Y">
+  </section>
+
+  <figure class="wrap shot">
+    <img src="/assets/window.png" width="1800" height="1240" alt="The Yive window, showing a balance, an address to share, and a list of mined, sent and received coins">
+    <figcaption>The whole program, shown here on a test network.</figcaption>
+  </figure>
+
+  <section class="wrap" id="start">
+    <h2>Get started</h2>
+    <ol class="steps">
+      <li><h3>Open Yive</h3><p>There is nothing to install and no account to make. On Windows, run yive.exe. On Linux, <a href="#linux">extract the download and open yive</a>. It finds other people running Yive and gets the list of past payments from them. If it finds nobody, the network’s first server is not online yet.</p></li>
+      <li><h3>Write down 24 words</h3><p>Choose File, then Show recovery phrase. Those words are the only backup of your coins. Nobody can reset them for you.</p></li>
+      <li><h3>Get your first coins</h3><p>Share your address with someone who has Yive, or choose Settings, then Start generating coins, to mine.</p></li>
+    </ol>
+  </section>
+
+  <section class="wrap split" id="rules">
+    <div>
+      <h2>The rules</h2>
+      <p>Payments are grouped into blocks, and miners compete to add the next one. Every copy of Yive checks every block. If a miner cheats, for example by paying themselves extra, everyone else refuses their block.</p>
+      <p>There is no head start built in. The first block gives coins to no one, and none are set aside for founders.</p>
+    </div>
+    <dl class="facts">
+      <div><dt>Total supply</dt><dd>10,000,000 Yive</dd></div>
+      <div><dt>Smallest unit</dt><dd>0.00000001 Yive</dd></div>
+      <div><dt>New block</dt><dd>About every 10 minutes</dd></div>
+      <div><dt>Block reward</dt><dd>25 Yive, halving every 200,000 blocks</dd></div>
+      <div><dt>Set aside for founders</dt><dd>None</dd></div>
+      <div><dt>Mining method</dt><dd>Argon2id, 16 MiB per attempt</dd></div>
+      <div><dt>Mining difficulty</dt><dd>Adjusts after every block</dd></div>
+      <div><dt>Signatures</dt><dd>ML-DSA-87</dd></div>
+    </dl>
+  </section>
+
+  <section class="wrap" id="supply">
+    <h2>Every coin is mined</h2>
+    <p class="measure">The reward halves every 200,000 blocks, which takes about 3.8 years. Half of all Yive is mined in the first period, and the total never passes 10 million.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Mining schedule">
+    <table>
+      <thead><tr><th scope="col">Blocks</th><th scope="col">Years after launch</th><th scope="col">Reward per block</th><th scope="col">New coins</th><th scope="col">Total mined</th></tr></thead>
+      <tbody>
+        <tr><td>1 to 200,000</td><td>0 to 3.8</td><td>25</td><td>5,000,000</td><td>5,000,000</td></tr>
+        <tr><td>200,001 to 400,000</td><td>3.8 to 7.6</td><td>12.5</td><td>2,500,000</td><td>7,500,000</td></tr>
+        <tr><td>400,001 to 600,000</td><td>7.6 to 11.4</td><td>6.25</td><td>1,250,000</td><td>8,750,000</td></tr>
+        <tr><td>600,001 to 800,000</td><td>11.4 to 15.2</td><td>3.125</td><td>625,000</td><td>9,375,000</td></tr>
+        <tr><td>800,001 to 1,000,000</td><td>15.2 to 19.0</td><td>1.5625</td><td>312,500</td><td>9,687,500</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="wrap split" id="signatures">
+    <div>
+      <h2>Ready for quantum computers</h2>
+      <p>Your coins move only when you sign for them. The signatures most coins use today could be broken by a large enough quantum computer. Yive uses ML-DSA, the official standard based on CRYSTALS-Dilithium, at its highest security level.</p>
+    </div>
+    <div>
+      <p>These signatures are bigger, about 7 KB with the key, so blocks can be up to 4&nbsp;MB to make room.</p>
+      <p>Nothing can be proven unbreakable, and ML-DSA is fairly new. If something better comes along, the network can switch to it and you can move your coins over.</p>
+    </div>
+  </section>
+
+  <section class="wrap split" id="reversal">
+    <div>
+      <h2>Protection from reversed payments</h2>
+      <p>You cannot spend the same coin twice, because every copy of Yive checks. Once a payment is in a block, each new block on top makes it harder to undo.</p>
+    </div>
+    <dl class="notes">
+      <div><dt>Recent blocks are protected</dt><dd>Yive does not swap recent blocks for a slightly longer version. The deeper a payment is, the more work a replacement would need. Yive warns you if it sees a competing version.</dd></div>
+      <div><dt>After 100 blocks, a payment is final</dt><dd>That takes about 17 hours. If your copy was running and saw those blocks arrive, it will not undo the payment for anyone.</dd></div>
+      <div><dt>Wait for six blocks</dt><dd>A very new payment is marked “Processing”, because it can still change. Wait longer for large amounts.</dd></div>
+    </dl>
+  </section>
+
+  <section class="wrap split" id="design">
+    <div>
+      <h2>Made for ordinary computers</h2>
+      <p>A new coin needs many people mining it, not a few warehouses. These choices help home computers take part.</p>
+    </div>
+    <dl class="notes">
+      <div><dt>Mining needs memory</dt><dd>Every attempt uses 16 MiB of memory, which makes special mining chips less of an advantage. Graphics cards will still be faster than ordinary processors.</dd></div>
+      <div><dt>Difficulty moves every block</dt><dd>When miners join or leave, Yive starts adjusting with the next block, to keep blocks about 10 minutes apart.</dd></div>
+      <div><dt>Simple on purpose</dt><dd>Each coin belongs to one key. Extras such as shared wallets can be added later in an upgrade.</dd></div>
+    </dl>
+  </section>
+
+  <section class="wrap split" id="upgrades">
+    <div>
+      <h2>How Yive gets updated</h2>
+      <p>New versions are published here. Close Yive, replace the program with the new one and open it again. Your wallet is stored separately and stays where it is.</p>
+    </div>
+    <div>
+      <p>Changing the rules takes wide agreement from miners. When 90% of 2,016 blocks, about two weeks’ worth, are in favor, the change is locked in. It starts two weeks later. If your copy is out of date, it tells you.</p>
+      <p>Nobody can push an update to your computer, including us.</p>
+    </div>
+  </section>
+
+  <section class="wrap" id="downloads">
+    <h2>Downloads</h2>
+    <p class="measure">Version <span data-r="version">0.5.5</span>. Windows may warn you about yive.exe because it is new and is not signed by a known publisher. Compare its SHA-256 with the one below before you run it.</p>
+    <ul class="files">
+      <li>
+        <div><a href="/download/yive.exe" download>yive.exe</a><span>Wallet, node and miner for Windows</span></div>
+        <code data-r="sha-exe">0b1ac36f452c6062e655003396ca0feaa0013b6f24d986815cfa71091a8559f8</code>
+      </li>
+      <li>
+        <div><a href="/download/yive-linux-x64.tar.gz" download>yive-linux-x64.tar.gz</a><span>Wallet, node and miner for Linux. <a href="#linux">How to open it</a></span></div>
+        <code data-r="sha-desktop">264c695fcae8eda843b896364f805720048a98a64ac4a021727901cfa6768fd4</code>
+      </li>
+      <li>
+        <div><a href="/download/yived.exe" download>yived.exe</a><span>Command line version for Windows</span></div>
+        <code data-r="sha-d">4918ae29961b189fc2720393ce5d9a220e9c9f8dfa47e2052c80a8e9d618fa7e</code>
+      </li>
+      <li>
+        <div><a href="/download/yived-linux-x64" download>yived-linux-x64</a><span>Command line version for Linux servers</span></div>
+        <code data-r="sha-linux">0187c98fe91bad386ff47f29e8c3765f9905593ec99872baf741cf4cf0a7370b</code>
+      </li>
+      <li>
+        <div><a href="/download/yive-src.zip" download>yive-src.zip</a><span>Source code, MIT license</span></div>
+        <code data-r="sha-src">e903d3eb7e96f3d669812f817ca90d122093b175da435c35aee2f3ab34355ad4</code>
+      </li>
+    </ul>
+    <h3>Check the file on Windows</h3>
+    <pre tabindex="0"><code>certutil -hashfile yive.exe SHA256</code></pre>
+    <h3>Check the file on Linux</h3>
+    <pre tabindex="0"><code>sha256sum yive-linux-x64.tar.gz</code></pre>
+    <h3 id="linux">Open it on Linux</h3>
+    <p class="measure">Right-click yive-linux-x64.tar.gz and choose Extract Here. Open the new folder and double-click yive. If your file manager does not open programs, enter this in a terminal:</p>
+    <pre tabindex="0"><code>cd ~/Downloads/yive-linux-x64
+./yive</code></pre>
+    <h3>Help the network</h3>
+    <p class="measure">Yive depends on some computers being reachable from outside. If you can, leave Yive running and forward port 9483 on your router. On a server, run yived.</p>
+  </section>
+
+  <section class="wrap warn" aria-labelledby="warn">
+    <h2 id="warn">Before you rely on it</h2>
+    <p>Yive is new and experimental, and it has not been independently audited. It may never be worth anything, so only use what you can afford to lose. Give important payments extra time to settle. Payments cannot be taken back, and nobody can recover your 24 words for you.</p>
+  </section>
+</main>
+
+<footer class="wrap">
+  <img src="/assets/coin.svg" width="36" height="36" alt="">
+  <p>Yive is free software under the MIT license.</p>
+</footer>
+</body>
+</html>

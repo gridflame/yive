@@ -1,0 +1,111 @@
+@font-face {
+  font-family: "Red Hat Display";
+  src: url("RedHatDisplay.woff2") format("woff2");
+  font-weight: 300 900;
+  font-display: swap;
+}
+:root {
+  --dim: #a6a6a6;
+  --line: #333;
+  --gap: clamp(5rem, 11vw, 9rem);
+}
+* { box-sizing: border-box; margin: 0; }
+html { background: #000; scroll-behavior: smooth; scroll-padding-top: 2rem; }
+body {
+  color: #fff;
+  font: 500 1.125rem/1.6 "Red Hat Display", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: #fff; color: #000; }
+a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 2px; }
+.wrap { width: min(100% - 2.5rem, 70rem); margin-inline: auto; }
+.skip { position: absolute; left: -999rem; }
+.skip:focus { left: 1rem; top: 1rem; background: #000; padding: .5rem 1rem; z-index: 1; }
+
+.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; padding-block: 1.75rem; flex-wrap: wrap; }
+.logo { display: block; }
+.logo svg, .logo img { display: block; height: 2.5rem; width: auto; }
+nav { display: flex; flex-wrap: wrap; gap: .25rem 1.75rem; font-size: 1rem; }
+nav a { text-decoration: none; padding-block: .25rem; }
+nav a:hover { text-decoration: underline; }
+
+h1, h2, h3 { text-wrap: balance; }
+h1 { font-size: clamp(2.75rem, 7vw, 5.25rem); font-weight: 900; line-height: 1; letter-spacing: -.035em; }
+h2 { font-size: clamp(1.9rem, 4vw, 2.75rem); font-weight: 900; line-height: 1.08; letter-spacing: -.025em; margin-bottom: 1.5rem; }
+h3 { font-size: 1.25rem; font-weight: 800; line-height: 1.3; }
+p { text-wrap: pretty; }
+p + p { margin-top: 1.1rem; }
+section { margin-top: var(--gap); }
+section p { color: #d6d6d6; }
+.measure { max-width: 40rem; }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: clamp(2rem, 6vw, 5rem); align-items: center; margin-top: clamp(2rem, 6vw, 5rem); }
+.hero .lead { font-size: clamp(1.15rem, 2vw, 1.35rem); line-height: 1.5; margin-top: 1.75rem; max-width: 36rem; }
+.coin { width: 100%; height: auto; max-width: 25rem; justify-self: end; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin-top: 2.25rem; }
+.button { background: #fff; color: #000; font-weight: 800; font-size: 1.2rem; text-decoration: none; padding: 1rem 1.75rem; border-radius: .5rem; white-space: nowrap; }
+.button:hover { background: #000; color: #fff; box-shadow: inset 0 0 0 2px #fff; }
+.button.line { background: #000; color: #fff; box-shadow: inset 0 0 0 2px #fff; }
+.button.line:hover { background: #fff; color: #000; }
+.fine { font-size: .95rem; line-height: 1.5; color: var(--dim); }
+.fine a { color: #fff; }
+
+.shot { margin-top: var(--gap); }
+.shot img { display: block; width: 100%; height: auto; border: 1px solid #555; border-radius: .6rem; }
+figcaption { margin-top: .9rem; color: var(--dim); font-size: .95rem; }
+
+.steps { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem; counter-reset: s; }
+.steps li { counter-increment: s; }
+.steps li::before { content: counter(s); display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: #fff; color: #000; font-weight: 900; margin-bottom: 1rem; }
+.steps p { margin-top: .5rem; }
+
+.split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem clamp(2rem, 7vw, 6rem); align-items: start; }
+.facts div { display: grid; grid-template-columns: 12rem 1fr; gap: 1rem; padding-block: .8rem; border-bottom: 1px solid var(--line); }
+.facts div:first-child { padding-top: 0; }
+.facts dt { color: var(--dim); }
+.facts dd { font-weight: 700; }
+.notes div + div { margin-top: 1.75rem; }
+.notes dt { font-weight: 800; font-size: 1.2rem; }
+.notes dd { color: #d6d6d6; margin-top: .3rem; }
+
+.after { margin-top: .9rem; }
+.scroll { overflow-x: auto; margin-top: 2rem; }
+table { border-collapse: collapse; width: 100%; min-width: 46rem; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 500; color: var(--dim); font-size: .95rem; }
+th, td { padding: .8rem 1.5rem .8rem 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:nth-child(n+3), td:nth-child(n+3) { text-align: right; }
+th:last-child, td:last-child { padding-right: 0; font-weight: 700; }
+th:last-child { font-weight: 500; }
+
+.files { list-style: none; padding: 0; margin: 2rem 0 3rem; border-top: 1px solid var(--line); }
+.files li { padding-block: 1.1rem; border-bottom: 1px solid var(--line); }
+.files div { display: flex; flex-wrap: wrap; gap: .1rem 1.25rem; align-items: baseline; }
+.files a { font-weight: 800; font-size: 1.2rem; }
+.files span { color: var(--dim); }
+.files span a { font-weight: inherit; font-size: inherit; color: #fff; }
+code { font: 500 .9rem/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.files code { display: block; color: var(--dim); overflow-wrap: anywhere; margin-top: .3rem; }
+pre { margin: .75rem 0 2.5rem; padding: 1rem 1.25rem; border: 1px solid #555; border-radius: .5rem; overflow-x: auto; }
+#downloads h3 + p { margin-top: .5rem; }
+#downloads pre + p { margin-top: -1.5rem; }
+#downloads p + h3 { margin-top: 2.5rem; }
+
+.warn { border: 2px solid #fff; border-radius: .75rem; padding: clamp(1.5rem, 4vw, 2.75rem); }
+.warn h2 { margin-bottom: 1rem; }
+.warn p { max-width: 48rem; }
+
+footer { display: flex; align-items: center; gap: 1rem; padding-block: 3rem; margin-top: var(--gap); border-top: 1px solid var(--line); color: var(--dim); font-size: .95rem; }
+
+@media (max-width: 50rem) {
+  .hero, .split, .steps { grid-template-columns: minmax(0, 1fr); }
+  .coin { max-width: 13rem; justify-self: start; order: -1; }
+  nav { gap: 0 1.1rem; font-size: .95rem; }
+  nav a { padding-block: .5rem; }
+}
+@media (max-width: 30rem) {
+  .facts div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .button { width: 100%; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

@@ -1,0 +1,1163 @@
+//! The yive window. The layout: your address, your
+//! balance, a list of transactions, and a status bar that shows the node working.
+use crate::node::Node;
+use crate::types::*;
+use crate::wallet::{Balance, HistoryItem, Prepared};
+use crate::{miner, net::PeerInfo, pow};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, RichText, Sense, Stroke, StrokeKind};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
+use zeroize::{Zeroize, Zeroizing};
+
+const WHITE: Color32 = Color32::WHITE;
+const BLACK: Color32 = Color32::BLACK;
+const DIM: Color32 = Color32::from_gray(150);
+const LINE: Color32 = Color32::from_gray(58);
+const HOVER: Color32 = Color32::from_gray(30);
+
+/// Window preferences. Nothing here affects the wallet or the chain.
+#[derive(Serialize, Deserialize, Default)]
+struct Settings {
+    generate: bool,
+    threads: Option<usize>,
+    phrase_seen: bool,
+}
+
+/// What the window shows. Filled in by a background thread so that drawing never
+/// waits for the chain or the wallet.
+#[derive(Default, Clone)]
+struct Snapshot {
+    height: u32,
+    headers: u32,
+    synced: bool,
+    connections: usize,
+    peers: Vec<PeerInfo>,
+    balance: Balance,
+    address: String,
+    addresses: Vec<(String, String)>,
+    contacts: Vec<(String, String)>,
+    history: Arc<Vec<HistoryItem>>,
+    encrypted: bool,
+    scanned: bool,
+    mining: &'static str,
+    /// When mining last started. Short pauses, such as checking a new block, keep it.
+    mining_since: Option<Instant>,
+    rate: f64,
+    net_rate: f64,
+    difficulty: f64,
+    upgrade: bool,
+    contested: bool,
+    error: Option<String>,
+}
+
+fn snapshot(node: &Node, last: &mut Option<(Hash, u64)>, old: &Snapshot) -> Snapshot {
+    let mut s = Snapshot { history: old.history.clone(), balance: old.balance, ..Default::default() };
+    let tip = {
+        let c = node.chain.lock();
+        s.height = c.height();
+        s.headers = c.best_header_height();
+        s.synced = c.is_synced();
+        s.net_rate = c.network_hashrate(120);
+        s.difficulty = pow::difficulty(&node.params, c.next_bits());
+        s.upgrade = c.unknown_rules;
+        s.contested = c.is_contested();
+        c.tip()
+    };
+    {
+        let w = node.wallet.lock();
+        s.address = w.receive_address();
+        s.addresses = w.addresses();
+        s.contacts = w.contacts();
+        s.encrypted = w.is_encrypted();
+        s.scanned = w.scanned_height().is_some_and(|h| h >= s.height);
+        // Listing a long history is slow, so only do it when something changed.
+        let key = (tip, w.revision());
+        if *last != Some(key) {
+            *last = Some(key);
+            s.balance = w.balance(s.height);
+            s.history = Arc::new(w.history(s.height));
+        }
+    }
+    s.peers = node.net.peer_info();
+    s.connections = s.peers.len();
+    s.mining = node.miner.status();
+    s.mining_since = match s.mining {
+        "Off" | "Waiting for a connection" => None,
+        _ => old.mining_since.or_else(|| Some(Instant::now())),
+    };
+    s.rate = node.miner.rate();
+    s.error = node.error.lock().clone();
+    s
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Tab {
+    All,
+    Sent,
+    Received,
+    Mined,
+}
+
+#[derive(Default)]
+struct SendForm {
+    to: String,
+    amount: String,
+    note: String,
+}
+
+enum Dialog {
+    None,
+    Send,
+    Confirm(Box<Prepared>),
+    Sent(String),
+    Book,
+    Options,
+    Peers,
+    About,
+    Detail(Box<HistoryItem>),
+    AskPhrase,
+    Phrase(Zeroizing<String>),
+    Encrypt,
+    Restore,
+    Message(String, String),
+}
+
+enum Done {
+    Prepared(Result<Prepared, String>),
+    Sent(Result<Hash, String>),
+    Phrase(Result<Zeroizing<String>, String>),
+    Encrypted(Result<(), String>),
+    Restored(Result<std::path::PathBuf, String>),
+}
+
+pub struct App {
+    node: Arc<Node>,
+    snap: Arc<Mutex<Snapshot>>,
+    s: Snapshot,
+    settings: Settings,
+    tab: Tab,
+    dialog: Dialog,
+    form: SendForm,
+    pass: String,
+    pass2: String,
+    pass3: String,
+    words: String,
+    new_name: String,
+    new_addr: String,
+    error: String,
+    busy: bool,
+    tx: mpsc::Sender<Done>,
+    rx: mpsc::Receiver<Done>,
+    copied: Option<(String, Instant)>,
+    coin: egui::TextureHandle,
+}
+
+pub fn run(node: Arc<Node>) -> Result<(), String> {
+    // Linux panels shrink one picture, so give them the one drawn for small sizes.
+    let png: &[u8] = if cfg!(target_os = "linux") {
+        include_bytes!("../assets/icon-64.png")
+    } else {
+        include_bytes!("../assets/coin-256.png")
+    };
+    let icon = eframe::icon_data::from_png_bytes(png).map_err(|e| e.to_string())?;
+    let title = if node.params.name == "main" { "yive".to_string() } else { format!("yive [{}]", node.params.name) };
+    let opts = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(&title)
+            .with_inner_size([900.0, 620.0])
+            .with_min_inner_size([720.0, 440.0])
+            .with_icon(icon),
+        ..Default::default()
+    };
+    let n = node.clone();
+    let r = eframe::run_native(&title, opts, Box::new(move |cc| Ok(Box::new(App::new(cc, n)))));
+    node.shutdown();
+    r.map_err(|e| format!("Cannot open a window: {e}"))
+}
+
+/// How far the header coin is lowered to line up with the wordmark.
+const COIN_DROP: f32 = 7.0;
+
+fn black(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("black".into()))
+}
+fn bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("bold".into()))
+}
+fn text(size: f32) -> FontId {
+    FontId::proportional(size)
+}
+
+fn style(ctx: &egui::Context) {
+    let mut f = egui::FontDefinitions::default();
+    let fallback = f.families[&FontFamily::Proportional].clone();
+    for (name, data, family) in [
+        ("rhd", &include_bytes!("../assets/fonts/RedHatDisplay-500.ttf")[..], FontFamily::Proportional),
+        ("rhd-bold", &include_bytes!("../assets/fonts/RedHatDisplay-700.ttf")[..], FontFamily::Name("bold".into())),
+        ("rhd-black", &include_bytes!("../assets/fonts/RedHatDisplay-900.ttf")[..], FontFamily::Name("black".into())),
+    ] {
+        f.font_data.insert(name.into(), Arc::new(egui::FontData::from_static(data)));
+        let mut list = vec![name.to_string()];
+        list.extend(fallback.clone());
+        f.families.insert(family, list);
+    }
+    ctx.set_fonts(f);
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.all_styles_mut(|s| {
+        let v = &mut s.visuals;
+        v.panel_fill = BLACK;
+        v.window_fill = BLACK;
+        v.extreme_bg_color = BLACK;
+        v.window_stroke = Stroke::new(1.0, WHITE);
+        v.window_shadow = egui::Shadow::NONE;
+        v.popup_shadow = egui::Shadow::NONE;
+        v.override_text_color = None;
+        v.selection.bg_fill = Color32::from_gray(90);
+        v.selection.stroke = Stroke::new(1.0, WHITE);
+        v.hyperlink_color = WHITE;
+        let r = egui::CornerRadius::same(4);
+        v.window_corner_radius = egui::CornerRadius::same(8);
+        v.menu_corner_radius = egui::CornerRadius::same(6);
+        for (w, bg, line, fg) in [
+            (&mut v.widgets.noninteractive, BLACK, LINE, WHITE),
+            (&mut v.widgets.inactive, BLACK, Color32::from_gray(110), WHITE),
+            (&mut v.widgets.hovered, HOVER, WHITE, WHITE),
+            (&mut v.widgets.active, WHITE, WHITE, BLACK),
+            (&mut v.widgets.open, HOVER, WHITE, WHITE),
+        ] {
+            w.bg_fill = bg;
+            w.weak_bg_fill = bg;
+            w.bg_stroke = Stroke::new(1.0, line);
+            w.fg_stroke = Stroke::new(1.0, fg);
+            w.corner_radius = r;
+            w.expansion = 0.0;
+        }
+        s.spacing.item_spacing = vec2(8.0, 8.0);
+        s.spacing.button_padding = vec2(14.0, 7.0);
+        s.spacing.interact_size.y = 30.0;
+        s.spacing.menu_margin = egui::Margin::same(6);
+        s.interaction.selectable_labels = false;
+        for (k, size) in [
+            (egui::TextStyle::Body, 14.5),
+            (egui::TextStyle::Button, 14.5),
+            (egui::TextStyle::Small, 12.0),
+            (egui::TextStyle::Monospace, 14.0),
+        ] {
+            s.text_styles.insert(k, text(size));
+        }
+        s.text_styles.insert(egui::TextStyle::Heading, black(24.0));
+    });
+}
+
+/// The one button per dialog that moves things forward.
+fn primary(ui: &mut egui::Ui, enabled: bool, label: &str) -> bool {
+    let b = egui::Button::new(RichText::new(label).color(BLACK).font(bold(14.5))).fill(WHITE).stroke(Stroke::NONE);
+    ui.add_enabled(enabled, b).clicked()
+}
+fn field<'a>(s: &'a mut String, hint: &str) -> egui::TextEdit<'a> {
+    egui::TextEdit::singleline(s)
+        .hint_text(RichText::new(hint).color(Color32::from_gray(110)))
+        .margin(egui::Margin::symmetric(10, 8))
+        .desired_width(f32::INFINITY)
+}
+fn dim(s: impl Into<String>) -> RichText {
+    RichText::new(s).color(DIM)
+}
+fn para(ui: &mut egui::Ui, s: &str) {
+    ui.add(egui::Label::new(dim(s)).wrap());
+}
+
+fn rate(r: f64) -> String {
+    match r {
+        r if r >= 1e9 => format!("{:.2} GH/s", r / 1e9),
+        r if r >= 1e6 => format!("{:.2} MH/s", r / 1e6),
+        r if r >= 1e3 => format!("{:.2} kH/s", r / 1e3),
+        r => format!("{r:.0} H/s"),
+    }
+}
+/// Time until a mined coin with `confirmations` can be spent, short and long:
+/// ("16h", "about 16 hours"). Coins unlock once 100 blocks are built on them.
+fn until_unlock(confirmations: u32) -> (String, String) {
+    let mins = 100u32.saturating_sub(confirmations).max(1) * 10;
+    if mins < 60 {
+        (format!("{mins}m"), format!("about {mins} minutes"))
+    } else {
+        let h = (mins + 30) / 60;
+        (format!("{h}h"), format!("about {h} hour{}", if h == 1 { "" } else { "s" }))
+    }
+}
+
+/// "45s", "12m", "3h 05m", "2d 04h".
+fn duration(secs: u64) -> String {
+    let (m, h, d) = (secs / 60, secs / 3600, secs / 86400);
+    match secs {
+        0..60 => format!("{secs}s"),
+        60..3600 => format!("{m}m"),
+        3600..86400 => format!("{h}h {:02}m", m % 60),
+        _ => format!("{d}d {:02}h", h % 24),
+    }
+}
+fn when(t: u64) -> String {
+    use chrono::TimeZone;
+    chrono::Local.timestamp_opt(t as i64, 0).single().map(|d| d.format("%d %b %Y  %H:%M").to_string()).unwrap_or_default()
+}
+fn status(t: &HistoryItem) -> String {
+    match t.confirmations {
+        _ if t.dead => "Failed".into(),
+        0 => "Processing".into(),
+        n if !t.mature => format!("Unlocks in {}", until_unlock(n).0),
+        n if n < 6 => format!("{n}/6 confirmed"),
+        _ => "Confirmed".into(),
+    }
+}
+fn describe(t: &HistoryItem) -> String {
+    let who = if t.counterparty.len() > 40 {
+        format!("{}…{}", &t.counterparty[..14], &t.counterparty[t.counterparty.len() - 8..])
+    } else {
+        t.counterparty.clone()
+    };
+    let mut s = match t.kind {
+        "mined" => "Mined".to_string(),
+        "sent" => format!("To {who}"),
+        "received" if who.is_empty() => "Received".to_string(),
+        "received" => format!("Received with {who}"),
+        _ => "Payment to yourself".to_string(),
+    };
+    if !t.note.is_empty() {
+        s += &format!("  ·  {}", t.note);
+    }
+    s
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext, node: Arc<Node>) -> App {
+        style(&cc.egui_ctx);
+        let settings: Settings = std::fs::read(node.datadir.join("settings.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        if let Some(n) = settings.threads {
+            node.miner.set_threads(n);
+        }
+        if settings.generate {
+            node.miner.set_enabled(true);
+        }
+        let img = eframe::icon_data::from_png_bytes(include_bytes!("../assets/coin-256.png")).unwrap();
+        let img = egui::ColorImage::from_rgba_unmultiplied([256, 256], &img.rgba);
+        let opts = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+        let coin = cc.egui_ctx.load_texture("coin", img, opts);
+
+        let first = snapshot(&node, &mut None, &Snapshot::default());
+        let snap = Arc::new(Mutex::new(first.clone()));
+        let (n, out, ctx) = (node.clone(), snap.clone(), cc.egui_ctx.clone());
+        std::thread::spawn(move || {
+            let mut last = None;
+            while !n.stopping() {
+                let old = out.lock().clone();
+                let new = snapshot(&n, &mut last, &old);
+                *out.lock() = new;
+                ctx.request_repaint();
+                std::thread::sleep(Duration::from_millis(400));
+            }
+            // Stopped from outside the window, for example by RPC.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        });
+        let (tx, rx) = mpsc::channel();
+        App {
+            node,
+            snap,
+            s: first,
+            settings,
+            tab: Tab::All,
+            dialog: Dialog::None,
+            form: SendForm::default(),
+            pass: String::new(),
+            pass2: String::new(),
+            pass3: String::new(),
+            words: String::new(),
+            new_name: String::new(),
+            new_addr: String::new(),
+            error: String::new(),
+            busy: false,
+            tx,
+            rx,
+            copied: None,
+            coin,
+        }
+    }
+
+    fn save_settings(&self) {
+        let _ = std::fs::write(self.node.datadir.join("settings.json"), serde_json::to_vec_pretty(&self.settings).unwrap());
+    }
+    fn set_generate(&mut self, on: bool) {
+        self.node.miner.set_enabled(on);
+        self.settings.generate = on;
+        self.save_settings();
+    }
+
+    /// Run slow work off the drawing thread.
+    fn job(&mut self, ctx: &egui::Context, f: impl FnOnce(&Node) -> Done + Send + 'static) {
+        self.busy = true;
+        self.error.clear();
+        let (node, tx, ctx) = (self.node.clone(), self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(f(&node));
+            ctx.request_repaint();
+        });
+    }
+    fn secret(&mut self) -> Zeroizing<String> {
+        Zeroizing::new(std::mem::take(&mut self.pass))
+    }
+    fn open(&mut self, d: Dialog) {
+        self.clear_secrets();
+        self.error.clear();
+        self.dialog = d;
+    }
+    fn clear_secrets(&mut self) {
+        for s in [&mut self.pass, &mut self.pass2, &mut self.pass3, &mut self.words] {
+            s.zeroize();
+        }
+    }
+
+    fn finish_jobs(&mut self) {
+        while let Ok(d) = self.rx.try_recv() {
+            self.busy = false;
+            match d {
+                Done::Prepared(Ok(p)) => self.open(Dialog::Confirm(Box::new(p))),
+                Done::Sent(Ok(id)) => {
+                    self.form = SendForm::default();
+                    self.open(Dialog::Sent(id.to_string()));
+                }
+                Done::Phrase(Ok(p)) => self.open(Dialog::Phrase(p)),
+                Done::Encrypted(Ok(())) => self.open(Dialog::Message(
+                    "Passphrase set".into(),
+                    "You will need it every time you send Yive. If you forget it, only your 24-word recovery phrase can bring your coins back.".into(),
+                )),
+                Done::Restored(Ok(old)) => self.open(Dialog::Message(
+                    "Wallet restored".into(),
+                    format!("Yive is now looking through the block chain for your coins. The wallet you had before was saved as {}.", old.display()),
+                )),
+                Done::Prepared(Err(e))
+                | Done::Sent(Err(e))
+                | Done::Phrase(Err(e))
+                | Done::Encrypted(Err(e))
+                | Done::Restored(Err(e)) => self.error = e,
+            }
+        }
+    }
+
+    fn copy(&mut self, ctx: &egui::Context, s: &str) {
+        ctx.copy_text(s.to_string());
+        self.copied = Some((s.to_string(), Instant::now()));
+    }
+    fn copy_button(&mut self, ui: &mut egui::Ui, s: &str) {
+        let done = self.copied.as_ref().is_some_and(|(c, t)| c == s && t.elapsed().as_secs_f32() < 1.5);
+        if ui.add(egui::Button::new(if done { "Copied" } else { "Copy" }).min_size(vec2(76.0, 0.0))).clicked() {
+            self.copy(ui.ctx(), s);
+        }
+    }
+
+    // ---- main window ---------------------------------------------------------
+
+    fn menu(&mut self, ui: &mut egui::Ui) {
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.menu_button("File", |ui| {
+                if ui.button("Show recovery phrase…").clicked() {
+                    self.open(Dialog::AskPhrase);
+                }
+                if ui.button("Restore from recovery phrase…").clicked() {
+                    self.open(Dialog::Restore);
+                }
+                if ui.button("Open data folder").clicked() {
+                    open_folder(&self.node.datadir);
+                }
+                ui.separator();
+                if ui.button("Exit").clicked() {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+            ui.menu_button("Settings", |ui| {
+                let on = self.node.miner.enabled();
+                if ui.button(if on { "Stop generating coins" } else { "Start generating coins" }).clicked() {
+                    self.set_generate(!on);
+                }
+                ui.separator();
+                if ui.button(if self.s.encrypted { "Change passphrase…" } else { "Set a passphrase…" }).clicked() {
+                    self.open(Dialog::Encrypt);
+                }
+                if ui.button("Options…").clicked() {
+                    self.open(Dialog::Options);
+                }
+            });
+            ui.menu_button("Help", |ui| {
+                if ui.button("Connections").clicked() {
+                    self.open(Dialog::Peers);
+                }
+                if ui.button("About Yive").clicked() {
+                    self.open(Dialog::About);
+                }
+            });
+        });
+    }
+
+    fn header(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            // The coin is centred on the lowercase letters of the wordmark, not on
+            // the whole line of text, so it sits beside "yive" rather than above it.
+            let (spot, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+            egui::Image::new(&self.coin).paint_at(ui, spot.translate(vec2(0.0, COIN_DROP)));
+            ui.label(RichText::new("yive").font(black(36.0)).color(WHITE));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Address book").clicked() {
+                    self.open(Dialog::Book);
+                }
+                if primary(ui, true, "Send coins") {
+                    self.open(Dialog::Send);
+                }
+            });
+        });
+        ui.add_space(10.0);
+        ui.label(dim("Balance"));
+        ui.add_space(-6.0);
+        let b = self.s.balance;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format_amount(b.available)).font(black(38.0)).color(WHITE));
+            ui.label(RichText::new("YIVE").font(bold(15.0)).color(DIM));
+            let mut more = vec![];
+            if b.pending > 0 {
+                more.push(format!("{} arriving", format_amount(b.pending)));
+            }
+            if b.immature > 0 {
+                let locked: Vec<u32> =
+                    self.s.history.iter().filter(|t| t.kind == "mined" && !t.mature && !t.dead).map(|t| t.confirmations).collect();
+                let next = until_unlock(locked.iter().copied().max().unwrap_or(0)).1;
+                more.push(match locked.len() {
+                    0 | 1 => format!("{} unlocking in {next}", format_amount(b.immature)),
+                    _ => format!("{} unlocking, the next in {next}", format_amount(b.immature)),
+                });
+            }
+            if !more.is_empty() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(dim(more.join("   ")))
+                        .on_hover_text("Newly mined coins unlock after 100 more blocks, about 17 hours. Until then they cannot be spent.");
+                });
+            }
+        });
+        ui.add_space(4.0);
+        ui.label(dim("Your yive address"));
+        ui.horizontal(|ui| {
+            let addr = self.s.address.clone();
+            let w = ui.available_width() - 76.0 - 76.0 - 16.0;
+            let (rect, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
+            let line = if resp.hovered() { WHITE } else { Color32::from_gray(110) };
+            ui.painter().rect(rect, 4.0, BLACK, Stroke::new(1.0, line), StrokeKind::Inside);
+            let clip = ui.painter().with_clip_rect(rect.shrink(8.0));
+            clip.text(rect.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, &addr, text(14.0), WHITE);
+            if resp.on_hover_text("Click to copy").clicked() {
+                self.copy(ui.ctx(), &addr);
+            }
+            self.copy_button(ui, &addr);
+            let new = ui.add(egui::Button::new("New").min_size(vec2(76.0, 0.0)));
+            if new.on_hover_text("Make a fresh address. Old ones keep working.").clicked() {
+                if let Err(e) = self.node.wallet.lock().new_address("") {
+                    self.dialog = Dialog::Message("No new address".into(), e);
+                }
+                self.s.address = self.node.wallet.lock().receive_address();
+            }
+        });
+    }
+
+    fn notices(&mut self, ui: &mut egui::Ui) {
+        let show = |ui: &mut egui::Ui, msg: &str, button: Option<&str>| {
+            let mut hit = false;
+            egui::Frame::new().stroke(Stroke::new(1.0, WHITE)).corner_radius(4.0).inner_margin(egui::Margin::symmetric(12, 8)).show(
+                ui,
+                |ui| {
+                    ui.horizontal(|ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.label(RichText::new(msg).color(WHITE));
+                        if let Some(b) = button {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| hit = ui.button(b).clicked());
+                        }
+                    });
+                },
+            );
+            hit
+        };
+        if let Some(e) = &self.s.error {
+            show(ui, e, None);
+        }
+        if self.s.upgrade {
+            show(ui, "Miners are switching to new rules. Get the latest version at yive.org.", None);
+        }
+        if self.s.contested {
+            show(ui, "Someone may be trying to reverse payments. Wait before accepting any, and check yive.org.", None);
+        }
+        if !self.settings.phrase_seen && !self.s.history.is_empty()
+            && show(ui, "Write down your recovery phrase. Without it, a broken disk means lost coins.", Some("Show phrase"))
+        {
+            self.open(Dialog::AskPhrase);
+        }
+    }
+
+    fn transactions(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            for (t, name) in
+                [(Tab::All, "All transactions"), (Tab::Sent, "Sent"), (Tab::Received, "Received"), (Tab::Mined, "Mined")]
+            {
+                let on = self.tab == t;
+                let font = if on { bold(14.5) } else { text(14.5) };
+                let galley = ui.painter().layout_no_wrap(name.into(), font, WHITE);
+                let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 4.0, 30.0), Sense::click());
+                let col = if on || resp.hovered() { WHITE } else { DIM };
+                ui.painter().galley_with_override_text_color(rect.left_center() - vec2(0.0, galley.size().y / 2.0), galley, col);
+                if on {
+                    ui.painter().hline(rect.x_range(), rect.bottom(), Stroke::new(2.0, WHITE));
+                }
+                ui.add_space(12.0);
+                if resp.clicked() {
+                    self.tab = t;
+                }
+            }
+        });
+        ui.add_space(-7.0);
+        ui.separator();
+
+        let hist = self.s.history.clone();
+        let items: Vec<&HistoryItem> = hist
+            .iter()
+            .filter(|t| match self.tab {
+                Tab::All => true,
+                Tab::Sent => t.debit > 0,
+                Tab::Received => t.kind == "received",
+                Tab::Mined => t.kind == "mined",
+            })
+            .collect();
+        let w = ui.available_width();
+        // Left edges of the columns; amounts are right aligned.
+        let cols = [0.0, 130.0, 290.0, w - 130.0, w - 12.0];
+        let (head, _) = ui.allocate_exact_size(vec2(w, 22.0), Sense::hover());
+        for (x, name, right) in
+            [(cols[0], "Status", false), (cols[1], "Date", false), (cols[2], "Description", false), (cols[3], "Debit", true), (cols[4], "Credit", true)]
+        {
+            let a = if right { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
+            ui.painter().text(pos2(head.left() + x, head.center().y), a, name, text(12.5), DIM);
+        }
+        if items.is_empty() {
+            ui.add_space(36.0);
+            ui.vertical_centered(|ui| {
+                let m = if !self.s.scanned { "Reading the block chain…" } else { "Nothing here yet." };
+                ui.label(RichText::new(m).font(bold(16.0)).color(WHITE));
+                if self.s.scanned {
+                    ui.label(dim("Share your address to get paid, or choose Settings > Start generating coins to mine."));
+                }
+            });
+            return;
+        }
+        let mut clicked = None;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 32.0, items.len(), |ui, range| {
+            for t in &items[range] {
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
+                if resp.hovered() {
+                    ui.painter().rect_filled(rect, 0.0, HOVER);
+                }
+                let faded = t.confirmations == 0 || !t.mature || t.dead;
+                let col = if faded { DIM } else { WHITE };
+                let y = rect.center().y;
+                let p = ui.painter();
+                let cell = |x: f32, a: Align2, s: String, max: f32| {
+                    let clip = if a == Align2::LEFT_CENTER {
+                        egui::Rect::from_x_y_ranges(rect.left() + x..=rect.left() + max, rect.y_range())
+                    } else {
+                        rect
+                    };
+                    p.with_clip_rect(clip.intersect(ui.clip_rect())).text(pos2(rect.left() + x, y), a, s, text(14.0), col);
+                };
+                cell(cols[0], Align2::LEFT_CENTER, status(t), cols[1] - 6.0);
+                cell(cols[1], Align2::LEFT_CENTER, when(t.time), cols[2] - 6.0);
+                cell(cols[2], Align2::LEFT_CENTER, describe(t), cols[3] - 110.0);
+                if t.debit > 0 {
+                    cell(cols[3], Align2::RIGHT_CENTER, format!("-{}", format_amount(t.debit)), 0.0);
+                }
+                if t.credit > 0 {
+                    cell(cols[4], Align2::RIGHT_CENTER, format!("+{}", format_amount(t.credit)), 0.0);
+                }
+                p.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, HOVER));
+                // The row is painted, so describe it for screen readers.
+                resp.widget_info(|| {
+                    let change = if t.debit > t.credit { format!("-{}", format_amount(t.debit)) } else { format!("+{}", format_amount(t.credit)) };
+                    let row = format!("{}, {}, {}, {change} YIVE", status(t), when(t.time), describe(t));
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, row)
+                });
+                if resp.clicked() {
+                    clicked = Some((*t).clone());
+                }
+            }
+        });
+        if let Some(t) = clicked {
+            self.open(Dialog::Detail(Box::new(t)));
+        }
+    }
+
+    fn status_bar(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let s = &self.s;
+            let mining = match s.mining {
+                "Generating" => match s.mining_since {
+                    Some(t) => format!("Generating for {}   {}", duration(t.elapsed().as_secs()), rate(s.rate)),
+                    None => format!("Generating   {}", rate(s.rate)),
+                },
+                "Off" => "Not generating".into(),
+                why => why.to_string(),
+            };
+            ui.label(RichText::new(mining).font(text(13.0)).color(if s.rate > 0.0 { WHITE } else { DIM }));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let n = s.history.len();
+                let blocks = if s.headers > s.height && !s.synced {
+                    format!("{} of {} blocks", s.height, s.headers)
+                } else {
+                    format!("{} block{}", s.height, if s.height == 1 { "" } else { "s" })
+                };
+                for t in [
+                    format!("{n} transaction{}", if n == 1 { "" } else { "s" }),
+                    blocks,
+                    format!("{} connection{}", s.connections, if s.connections == 1 { "" } else { "s" }),
+                ] {
+                    ui.label(RichText::new(t).font(text(13.0)).color(DIM));
+                    ui.add_space(14.0);
+                }
+            });
+        });
+        ui.add_space(2.0);
+    }
+
+    // ---- dialogs -------------------------------------------------------------
+
+    fn error_line(&self, ui: &mut egui::Ui) {
+        if !self.error.is_empty() {
+            ui.add(egui::Label::new(RichText::new(&self.error).color(WHITE).font(bold(14.0))).wrap());
+        }
+    }
+    fn pass_field(&mut self, ui: &mut egui::Ui) {
+        if self.s.encrypted {
+            ui.label(dim("Wallet passphrase"));
+            ui.add(field(&mut self.pass, "").password(true));
+        }
+    }
+
+    fn dialogs(&mut self, ctx: &egui::Context) {
+        if matches!(self.dialog, Dialog::None) {
+            return;
+        }
+        let mut d = std::mem::replace(&mut self.dialog, Dialog::None);
+        let mut next: Option<Dialog> = None;
+        let mut close = false;
+        let modal = egui::Modal::new(egui::Id::new("dialog"))
+            .backdrop_color(Color32::from_black_alpha(190))
+            .frame(egui::Frame::window(&ctx.style()).inner_margin(24.0).stroke(Stroke::new(1.0, WHITE)));
+        let resp = modal.show(ctx, |ui| {
+            ui.set_width(520.0);
+            match &mut d {
+                Dialog::None => {}
+                Dialog::Send => {
+                    ui.heading("Send coins");
+                    ui.label(dim("Pay to"));
+                    ui.horizontal(|ui| {
+                        ui.menu_button("Address book", |ui| {
+                            if self.s.contacts.is_empty() {
+                                ui.label(dim("No saved addresses"));
+                            }
+                            for (a, n) in self.s.contacts.clone() {
+                                if ui.button(n).clicked() {
+                                    self.form.to = a;
+                                }
+                            }
+                        });
+                        ui.add(field(&mut self.form.to, &format!("{}1…", self.node.params.hrp)));
+                    });
+                    ui.label(dim("Amount in YIVE"));
+                    ui.add(field(&mut self.form.amount, "0.00"));
+                    ui.label(dim("Note (optional, only you can see it)"));
+                    ui.add(field(&mut self.form.note, ""));
+                    self.pass_field(ui);
+                    self.error_line(ui);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        let label = if self.busy { "Signing…" } else { "Review payment" };
+                        if primary(ui, !self.busy, label) {
+                            match parse_amount(&self.form.amount) {
+                                Err(e) => self.error = e,
+                                Ok(v) => {
+                                    let (to, note, pass) = (self.form.to.clone(), self.form.note.clone(), self.secret());
+                                    self.job(ctx, move |n| {
+                                        let pass = (!pass.is_empty()).then_some(pass.as_str());
+                                        Done::Prepared(n.prepare(&to, v, &note, pass))
+                                    });
+                                }
+                            }
+                        }
+                        close |= ui.button("Cancel").clicked();
+                    });
+                }
+                Dialog::Confirm(p) => {
+                    ui.heading("Check this payment");
+                    let name = self.s.contacts.iter().find(|c| c.0 == p.to).map(|c| c.1.as_str());
+                    let rows = [
+                        ("Pay", format!("{} YIVE", format_amount(p.amount))),
+                        ("Fee", format!("{} YIVE", format_amount(p.fee))),
+                        ("Total", format!("{} YIVE", format_amount(p.amount + p.fee))),
+                    ];
+                    ui.label(dim(name.map_or("To".to_string(), |n| format!("To {n}"))));
+                    ui.add(egui::Label::new(RichText::new(&p.to).color(WHITE)).wrap_mode(egui::TextWrapMode::Wrap));
+                    ui.add_space(4.0);
+                    egui::Grid::new("sum").spacing([40.0, 8.0]).show(ui, |ui| {
+                        for (k, v) in rows {
+                            ui.label(dim(k));
+                            ui.label(RichText::new(v).font(bold(16.0)).color(WHITE));
+                            ui.end_row();
+                        }
+                    });
+                    para(ui, "Payments cannot be undone.");
+                    self.error_line(ui);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if primary(ui, !self.busy, "Send now") {
+                            let p = p.clone();
+                            self.job(ctx, move |n| Done::Sent(n.send(&p)));
+                        }
+                        if ui.add_enabled(!self.busy, egui::Button::new("Back")).clicked() {
+                            next = Some(Dialog::Send);
+                        }
+                    });
+                }
+                Dialog::Sent(id) => {
+                    ui.heading("Sent");
+                    para(ui, "Your payment is on its way through the network. It is confirmed once it is in a block, usually within about ten minutes.");
+                    ui.label(dim("Transaction"));
+                    ui.add(egui::Label::new(RichText::new(id.as_str()).color(WHITE)).wrap_mode(egui::TextWrapMode::Wrap).selectable(true));
+                    ui.add_space(6.0);
+                    close = primary(ui, true, "Done");
+                }
+                Dialog::Book => {
+                    ui.heading("Address book");
+                    egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
+                        let contacts = self.s.contacts.clone();
+                        if contacts.is_empty() {
+                            para(ui, "Save the addresses of people you pay often.");
+                        }
+                        for (a, n) in contacts {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new(&n).font(bold(15.0)).color(WHITE));
+                                    ui.add_space(-6.0);
+                                    ui.label(dim(format!("{}…{}", &a[..18], &a[a.len() - 10..])));
+                                });
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.button("Remove").clicked() {
+                                        let _ = self.node.wallet.lock().remove_contact(&a);
+                                    }
+                                    if ui.button("Pay").clicked() {
+                                        self.form.to = a.clone();
+                                        next = Some(Dialog::Send);
+                                    }
+                                });
+                            });
+                            ui.separator();
+                        }
+                        ui.collapsing("Your own addresses", |ui| {
+                            for (a, l) in self.s.addresses.clone() {
+                                ui.horizontal(|ui| {
+                                    self.copy_button(ui, &a);
+                                    ui.label(format!("{}…{}", &a[..18], &a[a.len() - 10..]));
+                                    ui.label(dim(l));
+                                });
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ui.label(dim("Add an address"));
+                    ui.add(field(&mut self.new_name, "Name"));
+                    ui.add(field(&mut self.new_addr, &format!("{}1…", self.node.params.hrp)));
+                    self.error_line(ui);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if primary(ui, !self.new_name.trim().is_empty() && !self.new_addr.trim().is_empty(), "Save") {
+                            match self.node.wallet.lock().set_contact(&self.new_addr, &self.new_name) {
+                                Ok(()) => {
+                                    self.error.clear();
+                                    self.new_addr.clear();
+                                    self.new_name.clear();
+                                }
+                                Err(e) => self.error = e,
+                            }
+                        }
+                        close = ui.button("Close").clicked();
+                    });
+                }
+                Dialog::Options => {
+                    ui.heading("Options");
+                    let mut on = self.node.miner.enabled();
+                    if ui.checkbox(&mut on, "Generate coins").changed() {
+                        self.set_generate(on);
+                    }
+                    para(ui, "Your computer competes to find the next block. Whoever finds it earns the new coins and the fees in it.");
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Processor threads");
+                        let mut n = self.node.miner.threads();
+                        if ui.add(egui::DragValue::new(&mut n).range(1..=miner::cores())).changed() {
+                            self.node.miner.set_threads(n);
+                            self.settings.threads = Some(n);
+                            self.save_settings();
+                        }
+                        ui.label(dim(format!("of {}", miner::cores())));
+                    });
+                    para(ui, "Each thread uses 16 MB of memory. Memory speed sets the limit, so about half your threads is usually fastest.");
+                    ui.add_space(6.0);
+                    close = primary(ui, true, "Done");
+                }
+                Dialog::Peers => {
+                    ui.heading("Connections");
+                    egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]).show(ui, |ui| {
+                        if self.s.peers.is_empty() {
+                            para(ui, "Looking for other Yive users. If this takes long, check your internet connection and firewall.");
+                        }
+                        for p in &self.s.peers {
+                            ui.label(RichText::new(&p.addr).color(WHITE));
+                            ui.add_space(-6.0);
+                            let dir = if p.inbound { "incoming" } else { "outgoing" };
+                            let ping = p.ping_ms.map_or(String::new(), |m| format!("  ·  {m} ms"));
+                            ui.label(dim(format!("{dir}  ·  {}  ·  block {}{ping}", p.agent.trim_matches('/'), p.height)));
+                        }
+                    });
+                    ui.add_space(6.0);
+                    close = primary(ui, true, "Done");
+                }
+                Dialog::About => {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Image::new(&self.coin).fit_to_exact_size(vec2(56.0, 56.0)));
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new("yive").font(black(30.0)).color(WHITE));
+                            ui.add_space(-8.0);
+                            ui.label(dim(format!("version {}", crate::VERSION)));
+                        });
+                    });
+                    ui.add_space(6.0);
+                    egui::Grid::new("about").spacing([30.0, 6.0]).show(ui, |ui| {
+                        let p = &self.node.params;
+                        for (k, v) in [
+                            ("Mined so far", format!("{} of 10,000,000", format_amount(p.issued(self.s.height)))),
+                            ("Block reward", format!("{} YIVE", format_amount(p.subsidy(self.s.height + 1)))),
+                            ("Difficulty", format!("{:.4}", self.s.difficulty)),
+                            ("Network speed", rate(self.s.net_rate)),
+                            ("Signatures", "ML-DSA-87 (FIPS 204)".into()),
+                            ("Proof of work", "Argon2id, 16 MiB".into()),
+                        ] {
+                            ui.label(dim(k));
+                            ui.label(v);
+                            ui.end_row();
+                        }
+                    });
+                    para(ui, "This is experimental software. It is released under the MIT license with no warranty. Check for new versions at yive.org.");
+                    ui.add_space(6.0);
+                    close = primary(ui, true, "Done");
+                }
+                Dialog::Detail(t) => {
+                    ui.heading(match t.kind {
+                        "mined" => "Mined coins",
+                        "sent" => "Payment sent",
+                        "received" => "Payment received",
+                        _ => "Payment to yourself",
+                    });
+                    let mut rows = vec![("Status", format!("{} ({} confirmations)", status(t), t.confirmations)), ("Date", when(t.time))];
+                    if t.debit > 0 {
+                        rows.push(("Paid", format!("{} YIVE", format_amount(t.debit - t.fee))));
+                        rows.push(("Fee", format!("{} YIVE", format_amount(t.fee))));
+                    } else {
+                        rows.push(("Amount", format!("{} YIVE", format_amount(t.credit))));
+                    }
+                    if !t.counterparty.is_empty() {
+                        rows.push((if t.kind == "sent" { "To" } else { "Address" }, t.counterparty.clone()));
+                    }
+                    if !t.note.is_empty() {
+                        rows.push(("Note", t.note.clone()));
+                    }
+                    rows.push(("Transaction", t.txid.clone()));
+                    for (k, v) in rows {
+                        ui.horizontal_top(|ui| {
+                            ui.add_sized(vec2(100.0, 20.0), |ui: &mut egui::Ui| {
+                                ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| ui.label(dim(k))).response
+                            });
+                            ui.add(egui::Label::new(v).wrap_mode(egui::TextWrapMode::Wrap).selectable(true));
+                        });
+                    }
+                    if !t.dead && t.kind == "received" && t.confirmations < 6 {
+                        para(ui, "Wait for 6 confirmations before you hand anything over. Until then this payment could still be replaced.");
+                    }
+                    if t.dead {
+                        para(ui, "These coins were spent by another transaction, so this one can no longer confirm.");
+                    }
+                    ui.add_space(6.0);
+                    close = primary(ui, true, "Done");
+                }
+                Dialog::AskPhrase => {
+                    ui.heading("Recovery phrase");
+                    para(ui, "The next screen shows 24 words. Anyone who sees them can take your coins, so make sure nobody is watching and your screen is not being shared.");
+                    self.pass_field(ui);
+                    self.error_line(ui);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if primary(ui, !self.busy, "Show the words") {
+                            let pass = self.secret();
+                            self.job(ctx, move |n| {
+                                Done::Phrase(n.wallet.lock().recovery_phrase((!pass.is_empty()).then_some(pass.as_str())))
+                            });
+                        }
+                        close |= ui.button("Cancel").clicked();
+                    });
+                }
+                Dialog::Phrase(p) => {
+                    ui.heading("Write these words down");
+                    para(ui, "Keep them on paper, in order, somewhere safe. They restore this wallet on any computer. Yive cannot recover them for you.");
+                    ui.add_space(4.0);
+                    egui::Grid::new("words").spacing([34.0, 10.0]).show(ui, |ui| {
+                        let w: Vec<&str> = p.split(' ').collect();
+                        for row in 0..6 {
+                            for col in 0..4 {
+                                let i = col * 6 + row;
+                                ui.horizontal(|ui| {
+                                    ui.label(dim(format!("{:>2}", i + 1)));
+                                    ui.label(RichText::new(w[i]).font(bold(16.0)).color(WHITE));
+                                });
+                            }
+                            ui.end_row();
+                        }
+                    });
+                    ui.add_space(6.0);
+                    if primary(ui, true, "I have written them down") {
+                        self.settings.phrase_seen = true;
+                        self.save_settings();
+                        close = true;
+                    }
+                }
+                Dialog::Encrypt => {
+                    ui.heading(if self.s.encrypted { "Change passphrase" } else { "Set a passphrase" });
+                    para(ui, "The passphrase encrypts your wallet file and is needed to send. Write down your recovery phrase first, in case you forget it.");
+                    if self.s.encrypted {
+                        ui.label(dim("Current passphrase"));
+                        ui.add(field(&mut self.pass, "").password(true));
+                    }
+                    ui.label(dim("New passphrase"));
+                    ui.add(field(&mut self.pass2, "").password(true));
+                    ui.label(dim("New passphrase again"));
+                    ui.add(field(&mut self.pass3, "").password(true));
+                    self.error_line(ui);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if primary(ui, !self.busy && !self.pass2.is_empty(), if self.busy { "Encrypting…" } else { "Set passphrase" }) {
+                            if self.pass2 != self.pass3 {
+                                self.error = "The two new passphrases are different.".into();
+                                self.pass2.zeroize();
+                                self.pass3.zeroize();
+                            } else {
+                                let old = self.secret();
+                                let new = Zeroizing::new(std::mem::take(&mut self.pass2));
+                                self.pass3.zeroize();
+                                self.job(ctx, move |n| {
+                                    let old = (!old.is_empty()).then_some(old.as_str());
+                                    Done::Encrypted(n.wallet.lock().encrypt(old, &new))
+                                });
+                            }
+                        }
+                        close |= ui.button("Cancel").clicked();
+                    });
+                }
+                Dialog::Restore => {
+                    ui.heading("Restore a wallet");
+                    para(ui, "Enter the 24 words, separated by spaces. The wallet you have now will be replaced, and its file kept in the data folder.");
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.words)
+                            .desired_rows(3)
+                            .desired_width(f32::INFINITY)
+                            .margin(egui::Margin::symmetric(10, 8)),
+                    );
+                    self.error_line(ui);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if primary(ui, !self.busy && !self.words.trim().is_empty(), "Restore") {
+                            let w = Zeroizing::new(self.words.clone());
+                            self.job(ctx, move |n| Done::Restored(n.wallet.lock().restore(&w, &n.params)));
+                        }
+                        close |= ui.button("Cancel").clicked();
+                    });
+                }
+                Dialog::Message(title, body) => {
+                    ui.heading(title.as_str());
+                    para(ui, body);
+                    ui.add_space(6.0);
+                    close = primary(ui, true, "OK");
+                }
+            }
+        });
+        // Clicking away must not lose the phrase screen or interrupt a job.
+        close |= resp.should_close() && !self.busy && !matches!(d, Dialog::Phrase(_));
+        if let Some(n) = next {
+            self.open(n);
+        } else if close {
+            self.open(Dialog::None);
+        } else {
+            self.dialog = d;
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.s = self.snap.lock().clone();
+        self.finish_jobs();
+        let pad = |l| egui::Frame::new().fill(BLACK).inner_margin(egui::Margin::symmetric(l, 4));
+        egui::TopBottomPanel::top("menu").frame(pad(12)).show_separator_line(false).show(ctx, |ui| self.menu(ui));
+        egui::TopBottomPanel::bottom("status").frame(pad(20)).show(ctx, |ui| self.status_bar(ui));
+        egui::CentralPanel::default().frame(pad(20)).show(ctx, |ui| {
+            self.header(ui);
+            self.notices(ui);
+            self.transactions(ui);
+        });
+        self.dialogs(ctx);
+    }
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 1.0]
+    }
+}
+
+fn open_folder(p: &std::path::Path) {
+    let cmd = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let _ = std::process::Command::new(cmd).arg(p).spawn();
+}
+
+/// Show a startup error. There is no console to print to.
+pub fn alert(msg: &str) {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        MessageBoxW(std::ptr::null_mut(), w(msg).as_ptr(), w("yive").as_ptr(), MB_OK | MB_ICONERROR);
+    }
+    #[cfg(target_os = "linux")]
+    for (cmd, args) in [
+        ("zenity", vec!["--error", "--no-markup", "--title=yive", "--text", msg]),
+        ("kdialog", vec!["--title", "yive", "--error", msg]),
+        ("xmessage", vec!["-center", msg]),
+    ] {
+        if std::process::Command::new(cmd).args(args).status().is_ok() {
+            break;
+        }
+    }
+    eprintln!("{msg}");
+}

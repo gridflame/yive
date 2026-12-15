@@ -1,0 +1,13 @@
+# Build output
+yive/target/
+__pycache__/
+
+# Release files are rebuilt by tools/release.py and published on yive.org
+site/download/
+/yive.exe
+
+# Never commit these
+.vercel/
+.env*
+*.dat
+.cookie
