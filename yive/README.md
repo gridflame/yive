@@ -38,10 +38,10 @@ Nodes find each other through `seed.yive.org` and `seed2.yive.org`, so at least
 one server has to be running before anyone else can join.
 
 1. Rent a small Linux server and open TCP port 9483.
-2. Copy `yived-linux-x64` to it, check its SHA-256, and install it:
+2. Copy `yived-<version>-linux-x64` to it, check its SHA-256, and install it:
 
        sudo useradd --system --no-create-home --shell /usr/sbin/nologin yive
-       sudo install -m 755 yived-linux-x64 /usr/local/bin/yived
+       sudo install -m 755 yived-*-linux-x64 /usr/local/bin/yived
 
    Save this as `/etc/systemd/system/yived.service`:
 

@@ -524,6 +524,13 @@ impl Chain {
         let mut prev = first.prev;
         let mut times = self.recent_times(&prev);
         let limit = crate::now() + MAX_FUTURE_SECS;
+        // Once a checkpoint block is known, nothing may branch off at or below it.
+        // Old blocks become very cheap to make again as difficulty falls over the
+        // years, so this stops anyone filling memory and disk with fake branches.
+        let fixed = self.params.checkpoints.iter()
+            .filter(|c| Hash::from_hex(c.1).is_some_and(|h| self.index.contains_key(&h)))
+            .map(|c| c.0)
+            .max();
         for h in headers {
             if h.prev != prev {
                 return invalid("headers do not connect");
@@ -544,6 +551,9 @@ impl Chain {
                     && self.index[&self.active[parent.height as usize + 1]].status & LIVE != 0
                 {
                     return Err(Reject::Soft("forks off below the final depth".into()));
+                }
+                if fixed.is_some_and(|f| height <= f) {
+                    return Err(Reject::Soft("forks off before a checkpoint".into()));
                 }
                 if h.bits != pow::next_bits(&self.params, &parent) {
                     return invalid("wrong difficulty");

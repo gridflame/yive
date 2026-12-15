@@ -3,17 +3,59 @@
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "Content-Security-Policy", "value": "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" },
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Referrer-Policy", "value": "no-referrer" }
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        }
       ]
     },
     {
       "source": "/download/(.*)",
       "headers": [
-        { "key": "Content-Disposition", "value": "attachment" },
-        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+        {
+          "key": "Content-Disposition",
+          "value": "attachment"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
       ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/download/yive.exe",
+      "destination": "/download/yive-0.6.0.exe",
+      "permanent": false
+    },
+    {
+      "source": "/download/yived.exe",
+      "destination": "/download/yived-0.6.0.exe",
+      "permanent": false
+    },
+    {
+      "source": "/download/yive-linux-x64.tar.gz",
+      "destination": "/download/yive-0.6.0-linux-x64.tar.gz",
+      "permanent": false
+    },
+    {
+      "source": "/download/yived-linux-x64",
+      "destination": "/download/yived-0.6.0-linux-x64",
+      "permanent": false
+    },
+    {
+      "source": "/download/yive-src.zip",
+      "destination": "/download/yive-0.6.0-src.zip",
+      "permanent": false
     }
   ]
 }

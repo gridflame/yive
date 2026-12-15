@@ -1082,7 +1082,7 @@ impl App {
                 }
                 Dialog::Phrase(p) => {
                     ui.heading("Write these words down");
-                    para(ui, "Keep them on paper, in order, somewhere safe. They restore this wallet on any computer. Nobody can recover them for you.");
+                    para(ui, "Write them on paper now, in order, and keep it somewhere safe. Do not photograph them or save them on a computer or online. Anyone who has these words can take your Yive, and nobody can recover them for you.");
                     ui.add_space(4.0);
                     egui::Grid::new("words").spacing([34.0, 10.0]).show(ui, |ui| {
                         let w: Vec<&str> = p.split(' ').collect();

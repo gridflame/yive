@@ -686,3 +686,18 @@ fn block_pace() {
     // Blocks stop: the wait since the last one slows the pace.
     assert_eq!(block_pace(&times, 72 * 240), Some(480.0));
 }
+
+/// Branches that start before a known checkpoint are refused before any proof of
+/// work is checked, so cheap fake history cannot pile up.
+#[test]
+fn no_branches_before_a_checkpoint() {
+    let (mut a, mut b, ka, kb) = twins("checkpoint", 2);
+    (0..3).for_each(|_| drop(mine(&mut a, &ka)));
+    let cp = a.hash_at(4).unwrap().to_string();
+    a.params.checkpoints = Box::leak(Box::new([(4, &*Box::leak(cp.into_boxed_str()))]));
+    let x = mine(&mut b, &kb);
+    assert!(matches!(a.check_headers(&[x.header]), Err(Reject::Soft(s)) if s.contains("checkpoint")));
+    // Building on top of the checkpoint is fine.
+    mine(&mut a, &ka);
+    assert_eq!(a.height(), 6);
+}
