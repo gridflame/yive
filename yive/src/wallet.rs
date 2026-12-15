@@ -628,7 +628,7 @@ impl Wallet {
             }
             let Some(c) = coins.get(chosen.len()) else {
                 return Err(format!(
-                    "Not enough available coins. You have {} YIVE and this needs {} plus a {} fee.",
+                    "Not enough Yive available. You have {} YIVE and this needs {} plus a {} fee.",
                     format_amount(total),
                     format_amount(amount),
                     format_amount(fee)
@@ -637,7 +637,7 @@ impl Wallet {
             total += c.1.value;
             chosen.push(c.clone());
             if size(chosen.len()) > MAX_STANDARD_TX {
-                return Err("This payment needs too many small coins. Send it in smaller parts.".into());
+                return Err("This payment is made of too many small amounts. Send it in smaller parts.".into());
             }
         };
         let seed = self.seed(pass)?;

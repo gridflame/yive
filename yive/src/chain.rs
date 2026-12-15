@@ -841,7 +841,7 @@ impl Chain {
         let mut spent = vec![];
         for i in &e.tx.inputs {
             if self.mempool.spent.contains_key(&i.prev) {
-                return Err(Reject::Soft("coins are already being spent by another transaction".into()));
+                return Err(Reject::Soft("this Yive is already being spent by another payment".into()));
             }
             let coin = match self.mempool.output(&i.prev) {
                 Some(out) => Coin { out, height, coinbase: false },
@@ -853,7 +853,7 @@ impl Chain {
             spent.push(coin);
         }
         if let Some(c) = spent.iter().find(|c| c.coinbase && height < c.height + COINBASE_MATURITY) {
-            return Err(Reject::Soft(format!("mined coins unlock at block {}", c.height + COINBASE_MATURITY)));
+            return Err(Reject::Soft(format!("mined Yive unlocks at block {}", c.height + COINBASE_MATURITY)));
         }
         e.fee = check_amounts(&e.tx, &spent, height)?;
         if e.fee < e.size as u64 * MIN_FEE_PER_BYTE {

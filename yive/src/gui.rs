@@ -186,6 +186,8 @@ pub fn run(node: Arc<Node>) -> Result<(), String> {
 
 /// How far the header coin is lowered to line up with the wordmark.
 const COIN_DROP: f32 = 7.0;
+/// Extra room between the header coin and the wordmark.
+const LOGO_GAP: f32 = 5.0;
 
 fn black(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("black".into()))
@@ -303,6 +305,41 @@ fn until_unlock(confirmations: u32, pace: Option<f64>) -> (String, String) {
         (format!("in {d}d"), format!("in about {d} days"))
     }
 }
+/// A small pickaxe swinging at a block, shown while mining. It is raised slowly and
+/// brought down quickly, with a few chips flying off when it lands.
+fn pickaxe(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(28.0, 20.0), Sense::hover());
+    let t = ui.input(|i| i.time);
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
+    let at = |x: f32, y: f32| rect.left_top() + vec2(x, y);
+    let p = ui.painter();
+    // The block.
+    p.rect(egui::Rect::from_min_max(at(19.0, 11.5), at(26.0, 18.5)), 1.0, DIM, Stroke::NONE, egui::StrokeKind::Inside);
+    // Swing: the handle turns about its end, from raised to landing on the block.
+    let phase = (t / 0.9).fract() as f32;
+    let (down, up) = (-0.62f32, -1.95f32);
+    let k = if phase < 0.65 { let x = phase / 0.65; x * x * (3.0 - 2.0 * x) } else { 1.0 - ((phase - 0.65) / 0.35).powi(2) };
+    let angle = down + (up - down) * k;
+    let pivot = at(9.4, 13.6);
+    let dir = vec2(angle.cos(), angle.sin());
+    let side = vec2(-dir.y, dir.x);
+    let head = pivot + dir * 12.5;
+    let line = Stroke::new(1.6, WHITE);
+    p.line_segment([pivot, head], Stroke::new(1.4, DIM));
+    // The head: a curved blade across the handle, pointed at both ends.
+    let tip = |sgn: f32| head + side * (5.0 * sgn) - dir * 1.8;
+    p.add(egui::Shape::line(vec![tip(1.0), head + dir * 0.6, tip(-1.0)], line));
+    // Chips, just after it lands.
+    if phase < 0.18 {
+        let r = phase / 0.18;
+        let hit = at(21.0, 11.5);
+        for (dx, dy) in [(-1.0, -1.6), (0.6, -2.0), (1.6, -1.0)] {
+            let q = hit + vec2(dx, dy) * (2.0 + 5.0 * r);
+            p.circle_filled(q, 0.9 * (1.0 - r) + 0.3, WHITE);
+        }
+    }
+}
+
 /// "45s", "12m", "3h 05m", "2d 04h".
 fn duration(secs: u64) -> String {
     let (m, h, d) = (secs / 60, secs / 3600, secs / 86400);
@@ -337,7 +374,8 @@ fn describe(t: &HistoryItem) -> String {
         "mined" => "Mined".to_string(),
         "sent" => format!("To {who}"),
         "received" if who.is_empty() => "Received".to_string(),
-        "received" => format!("Received with {who}"),
+        "received" if who == "Your address" => "Received".to_string(),
+        "received" => format!("Received in {who}"),
         _ => "Payment to yourself".to_string(),
     };
     if !t.note.is_empty() {
@@ -448,11 +486,11 @@ impl App {
                 Done::Phrase(Ok(p)) => self.open(Dialog::Phrase(p)),
                 Done::Encrypted(Ok(())) => self.open(Dialog::Message(
                     "Passphrase set".into(),
-                    "You will need it every time you send Yive. If you forget it, only your 24-word recovery phrase can bring your coins back.".into(),
+                    "You will need it every time you send Yive. If you forget it, only your 24-word recovery phrase can get your Yive back.".into(),
                 )),
                 Done::Restored(Ok(old)) => self.open(Dialog::Message(
                     "Wallet restored".into(),
-                    format!("Yive is now looking through the block chain for your coins. The wallet you had before was saved as {}.", old.display()),
+                    format!("Yive is now looking through the block chain for your Yive. The wallet you had before was saved as {}.", old.display()),
                 )),
                 Done::Prepared(Err(e))
                 | Done::Sent(Err(e))
@@ -495,7 +533,7 @@ impl App {
             });
             ui.menu_button("Settings", |ui| {
                 let on = self.node.miner.enabled();
-                if ui.button(if on { "Stop generating coins" } else { "Start generating coins" }).clicked() {
+                if ui.button(if on { "Stop generating Yive" } else { "Start generating Yive" }).clicked() {
                     self.set_generate(!on);
                 }
                 ui.separator();
@@ -524,12 +562,13 @@ impl App {
             // the whole line of text, so it sits beside "yive" rather than above it.
             let (spot, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
             egui::Image::new(&self.coin).paint_at(ui, spot.translate(vec2(0.0, COIN_DROP)));
+            ui.add_space(LOGO_GAP);
             ui.label(RichText::new("yive").font(black(36.0)).color(WHITE));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Address book").clicked() {
                     self.open(Dialog::Book);
                 }
-                if primary(ui, true, "Send coins") {
+                if primary(ui, true, "Send Yive") {
                     self.open(Dialog::Send);
                 }
             });
@@ -551,13 +590,13 @@ impl App {
                 let next = until_unlock(locked.iter().copied().max().unwrap_or(0), self.s.pace).1;
                 more.push(match locked.len() {
                     0 | 1 => format!("{} unlocking {next}", format_amount(b.immature)),
-                    _ => format!("{} unlocking, the next {next}", format_amount(b.immature)),
+                    _ => format!("{} unlocking, next unlock {next}", format_amount(b.immature)),
                 });
             }
             if !more.is_empty() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(dim(more.join("   ")))
-                        .on_hover_text("Newly mined coins unlock after 100 more blocks are mined. Until then they cannot be spent.");
+                        .on_hover_text("Newly mined Yive unlocks after 100 more blocks are mined. Until then it cannot be spent.");
                 });
             }
         });
@@ -612,7 +651,7 @@ impl App {
             show(ui, "Someone may be trying to reverse payments. Wait before accepting any, and check yive.org.", None);
         }
         if !self.settings.phrase_seen && !self.s.history.is_empty()
-            && show(ui, "Write down your recovery phrase. Without it, a broken disk means lost coins.", Some("Show phrase"))
+            && show(ui, "Write down your recovery phrase. Without it, a broken disk means lost Yive.", Some("Show phrase"))
         {
             self.open(Dialog::AskPhrase);
         }
@@ -668,7 +707,7 @@ impl App {
                 let m = if !self.s.scanned { "Reading the block chain…" } else { "Nothing here yet." };
                 ui.label(RichText::new(m).font(bold(16.0)).color(WHITE));
                 if self.s.scanned {
-                    ui.label(dim("Share your address to get paid, or choose Settings > Start generating coins to mine."));
+                    ui.label(dim("Share your address to get paid, or choose Settings > Start generating Yive to mine."));
                 }
             });
             return;
@@ -724,6 +763,9 @@ impl App {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let s = &self.s;
+            if s.mining == "Generating" {
+                pickaxe(ui);
+            }
             let mining = match s.mining {
                 "Generating" => match s.mining_since {
                     Some(t) => format!("Generating for {}   {}", duration(t.elapsed().as_secs()), rate(s.rate)),
@@ -782,7 +824,7 @@ impl App {
             match &mut d {
                 Dialog::None => {}
                 Dialog::Send => {
-                    ui.heading("Send coins");
+                    ui.heading("Send Yive");
                     ui.label(dim("Pay to"));
                     ui.horizontal(|ui| {
                         ui.menu_button("Address book", |ui| {
@@ -919,10 +961,10 @@ impl App {
                 Dialog::Options => {
                     ui.heading("Options");
                     let mut on = self.node.miner.enabled();
-                    if ui.checkbox(&mut on, "Generate coins").changed() {
+                    if ui.checkbox(&mut on, "Generate Yive").changed() {
                         self.set_generate(on);
                     }
-                    para(ui, "Your computer competes to find the next block. Whoever finds it earns the new coins and the fees in it.");
+                    para(ui, "Your computer competes to find the next block. Whoever finds it earns the new Yive and the fees in it.");
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         ui.label("Processor threads");
@@ -986,7 +1028,7 @@ impl App {
                 }
                 Dialog::Detail(t) => {
                     ui.heading(match t.kind {
-                        "mined" => "Mined coins",
+                        "mined" => "Mined Yive",
                         "sent" => "Payment sent",
                         "received" => "Payment received",
                         _ => "Payment to yourself",
@@ -1017,14 +1059,14 @@ impl App {
                         para(ui, "Wait for 6 confirmations before you hand anything over. Until then this payment could still be replaced.");
                     }
                     if t.dead {
-                        para(ui, "These coins were spent by another transaction, so this one can no longer confirm.");
+                        para(ui, "The Yive in this payment was spent by another payment, so this one can no longer go through.");
                     }
                     ui.add_space(6.0);
                     close = primary(ui, true, "Done");
                 }
                 Dialog::AskPhrase => {
                     ui.heading("Recovery phrase");
-                    para(ui, "The next screen shows 24 words. Anyone who sees them can take your coins, so make sure nobody is watching and your screen is not being shared.");
+                    para(ui, "The next screen shows 24 words. Anyone who sees them can take your Yive, so make sure nobody is watching and your screen is not being shared.");
                     self.pass_field(ui);
                     self.error_line(ui);
                     ui.add_space(6.0);

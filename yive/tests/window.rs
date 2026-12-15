@@ -91,7 +91,7 @@ fn a_day_with_yive() {
     until(&mut h, "103 blocks");
     // Blocks 1 to 4 have 100 blocks on top and are spendable. 99 are still locked,
     // and block 5 needs one more block, about 10 minutes.
-    until(&mut h, "2,475.00 unlocking, the next in about 10 minutes");
+    until(&mut h, "2,475.00 unlocking, next unlock in about 10 minutes");
     until(&mut h, "Unlocks in 17h");
     until(&mut h, "Write down your recovery phrase");
     shot(&mut h, "2-mined");
@@ -125,7 +125,7 @@ fn a_day_with_yive() {
 
     // Send.
     let shop = b.wallet.lock().receive_address();
-    click(&mut h, "Send coins");
+    click(&mut h, "Send Yive");
     fill(&mut h, 0, &shop);
     fill(&mut h, 1, "12.5");
     fill(&mut h, 2, "Coffee beans");
@@ -159,7 +159,13 @@ fn a_day_with_yive() {
     h.run_steps(4);
     shot(&mut h, "10-main");
     if std::env::var_os("YIVE_SHOTS").is_some() {
-        return; // the harness cannot reopen menus with accessibility clicks
+        // The harness cannot reopen menus with accessibility clicks, so start
+        // mining directly to show the status bar while generating.
+        a.miner.set_enabled(true);
+        until(&mut h, "Generating for");
+        shot(&mut h, "11-mining");
+        a.miner.set_enabled(false);
+        return;
     }
 
     // Address book, mining, about, connections.
@@ -173,7 +179,7 @@ fn a_day_with_yive() {
     click(&mut h, "Settings");
     click(&mut h, "Options…");
     shot(&mut h, "12-options");
-    click(&mut h, "Generate coins");
+    click(&mut h, "Generate Yive");
     click(&mut h, "Done");
     until(&mut h, "Generating for");
     let t = Instant::now();

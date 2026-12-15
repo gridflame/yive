@@ -214,7 +214,7 @@ impl Node {
         // Read any blocks that only just arrived, so the balance is current.
         let mut w = self.wallet.lock();
         if !w.sync(&c, 500).map_err(|e| e.to_string())? {
-            return Err("Still reading the block chain for your coins. Try again in a moment.".into());
+            return Err("Still reading the block chain for your Yive. Try again in a moment.".into());
         }
         let tip = c.height();
         drop(c);

@@ -398,7 +398,7 @@ fn spending_and_attacks() {
     let cheap = spend(&p, &k, &[coin.clone()], vec![out(&k, coin.1.value - 10)]);
     assert!(matches!(c.add_tx(cheap), Err(Reject::Soft(s)) if s.contains("fee")));
     let young = coinbase_coin(&b[50]);
-    assert!(matches!(c.add_tx(spend(&p, &k, &[young.clone()], vec![out(&k, young.1.value - fee)])), Err(Reject::Soft(s)) if s.contains("unlock at block")));
+    assert!(matches!(c.add_tx(spend(&p, &k, &[young.clone()], vec![out(&k, young.1.value - fee)])), Err(Reject::Soft(s)) if s.contains("unlocks at block")));
     let id = c.add_tx(good.clone()).unwrap();
     let double = spend(&p, &k, &[coin.clone()], vec![out(&k, coin.1.value - 2 * fee)]);
     assert!(matches!(c.add_tx(double.clone()), Err(Reject::Soft(_))));
