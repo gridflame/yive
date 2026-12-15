@@ -12,7 +12,7 @@ fn main() {
 fn run() -> Result<(), String> {
     let (cfg, rest) = Config::from_args(std::env::args().skip(1))?;
     if !rest.is_empty() {
-        return Err("Yive takes no commands. Use yived for the command line.".into());
+        return Err("This program takes no commands. Use yived for the command line.".into());
     }
     let server = cfg.server;
     let node = Node::start(cfg)?;

@@ -142,7 +142,7 @@ pub fn seed_from_words(words: &str) -> Result<Seed, String> {
         .map_err(|e| format!("That recovery phrase is not valid ({e})."))?;
     let e = Zeroizing::new(m.to_entropy());
     if e.len() != 32 {
-        return Err("A Yive recovery phrase has 24 words.".into());
+        return Err("A yive recovery phrase has 24 words.".into());
     }
     to_seed(&e)
 }
@@ -155,7 +155,7 @@ impl Wallet {
                 format!("{} is damaged ({e}). It has not been changed. Restore it from a backup.", path.display())
             })?;
             if !(1..=FORMAT).contains(&d.format) {
-                return Err("This wallet was made by a newer version of Yive.".into());
+                return Err("This wallet was made by a newer version of yive.".into());
             }
             if d.network != params.name {
                 return Err("This wallet belongs to a different network.".into());
@@ -207,7 +207,7 @@ impl Wallet {
             }
         } else if self.d.format == 2 {
             if self.is_encrypted() {
-                return Err("This wallet was made by a test version of Yive (0.2.0) and has a passphrase. \
+                return Err("This wallet was made by a test version of yive (0.2.0) and has a passphrase. \
                             Open it in 0.2.0, write down the recovery phrase, and restore from that here. \
                             The wallet file has not been changed."
                     .into());
@@ -628,7 +628,7 @@ impl Wallet {
             }
             let Some(c) = coins.get(chosen.len()) else {
                 return Err(format!(
-                    "Not enough Yive available. You have {} YIVE and this needs {} plus a {} fee.",
+                    "Not enough yive available. You have {} YIVE and this needs {} plus a {} fee.",
                     format_amount(total),
                     format_amount(amount),
                     format_amount(fee)

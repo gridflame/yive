@@ -104,7 +104,7 @@ fn coordinate(node: Arc<Node>) {
     let mut tick = Instant::now();
     while !node.stopping() {
         let why = blocked(&node, &mut connected);
-        *m.status.lock() = why.unwrap_or("Generating");
+        *m.status.lock() = why.unwrap_or("Mining");
         if why.is_some() {
             *m.work.write() = None;
         } else if m.refresh.swap(false, Relaxed)

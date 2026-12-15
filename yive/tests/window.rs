@@ -125,7 +125,7 @@ fn a_day_with_yive() {
 
     // Send.
     let shop = b.wallet.lock().receive_address();
-    click(&mut h, "Send Yive");
+    click(&mut h, "Send yive");
     fill(&mut h, 0, &shop);
     fill(&mut h, 1, "12.5");
     fill(&mut h, 2, "Coffee beans");
@@ -162,7 +162,7 @@ fn a_day_with_yive() {
         // The harness cannot reopen menus with accessibility clicks, so start
         // mining directly to show the status bar while generating.
         a.miner.set_enabled(true);
-        until(&mut h, "Generating for");
+        until(&mut h, "Mining for");
         shot(&mut h, "11-mining");
         a.miner.set_enabled(false);
         return;
@@ -179,9 +179,9 @@ fn a_day_with_yive() {
     click(&mut h, "Settings");
     click(&mut h, "Options…");
     shot(&mut h, "12-options");
-    click(&mut h, "Generate Yive");
+    click(&mut h, "Mine yive");
     click(&mut h, "Done");
-    until(&mut h, "Generating for");
+    until(&mut h, "Mining for");
     let t = Instant::now();
     while a.chain.lock().height() < 206 {
         assert!(t.elapsed() < Duration::from_secs(30), "mining from the window does nothing");
@@ -189,7 +189,7 @@ fn a_day_with_yive() {
     }
     a.miner.set_enabled(false);
     click(&mut h, "Help");
-    click(&mut h, "About Yive");
+    click(&mut h, "About yive");
     shot(&mut h, "13-about");
     click(&mut h, "Done");
     click(&mut h, "Help");

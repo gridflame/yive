@@ -483,7 +483,7 @@ fn reorganisation_and_restart() {
     let mut a = Chain::open(p.clone(), &da.join("chain.db")).unwrap();
     assert_eq!((a.tip(), a.height(), a.coin_stats().unwrap()), (tip, h, stats));
     assert!(a.is_invalid(&top.header.hash()));
-    assert!(Chain::open(p, &da.join("chain.db")).err().unwrap().contains("already running"));
+    assert!(Chain::open(p, &da.join("chain.db")).err().unwrap().contains("already using this data folder"));
     mine(&mut a, &k);
     assert_supply(&a);
 }
