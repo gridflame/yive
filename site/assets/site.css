@@ -109,6 +109,9 @@ footer { display: flex; align-items: center; gap: 1rem; padding-block: 3rem; mar
   nav a { padding-block: .5rem; }
 }
 @media (max-width: 30rem) {
+  /* One line of links on a phone; the rules are a scroll away. */
+  nav a.wide { display: none; }
+  nav { flex-wrap: nowrap; white-space: nowrap; gap: 0 clamp(.6rem, 3.5vw, 1.1rem); font-size: clamp(.85rem, 4vw, .95rem); }
   .facts div { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .button { width: 100%; text-align: center; }
 }
