@@ -457,6 +457,22 @@ impl Host for Light {
     fn must_secure(&self) -> bool {
         !self.wallet.lock().is_kept()
     }
+    fn paste_buttons(&self) -> bool {
+        true
+    }
+    fn read_clipboard(&self, done: Box<dyn FnOnce(String) + Send>) -> bool {
+        let Some(w) = web_sys::window() else { return false };
+        // The browser may ask first. Nothing happens if it is refused.
+        let read = w.navigator().clipboard().read_text();
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Ok(v) = wasm_bindgen_futures::JsFuture::from(read).await {
+                if let Some(text) = v.as_string() {
+                    done(text);
+                }
+            }
+        });
+        true
+    }
 }
 
 /// Start the wallet on the page's canvas.

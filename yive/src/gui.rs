@@ -122,6 +122,15 @@ pub trait Host: Send + Sync + 'static {
     fn must_secure(&self) -> bool {
         false
     }
+    /// Read the clipboard and call `done` with its text, now or later. Returns false
+    /// where the window needs no Paste buttons because the keyboard shortcut works.
+    fn read_clipboard(&self, _done: Box<dyn FnOnce(String) + Send>) -> bool {
+        false
+    }
+    /// Whether to show Paste buttons beside text fields.
+    fn paste_buttons(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(feature = "node")]
@@ -253,6 +262,19 @@ enum Done {
     Phrase(Result<Zeroizing<String>, String>),
     Encrypted(Result<(), String>),
     Restored(Result<std::path::PathBuf, String>),
+    Pasted(Slot, String),
+}
+
+/// A text field a Paste button can fill.
+#[derive(Clone, Copy)]
+enum Slot {
+    To,
+    Amount,
+    Pass,
+    Pass2,
+    Pass3,
+    Words,
+    NewAddr,
 }
 
 pub struct App<H: Host> {
@@ -618,6 +640,15 @@ impl<H: Host> App<H> {
 
     fn finish_jobs(&mut self) {
         while let Ok(d) = self.rx.try_recv() {
+            if let Done::Pasted(slot, text) = d {
+                let text = match slot {
+                    Slot::Words => text.split_whitespace().collect::<Vec<_>>().join(" "),
+                    _ => text.trim().to_string(),
+                };
+                self.slot(slot).zeroize();
+                *self.slot(slot) = text;
+                continue;
+            }
             self.busy = false;
             match d {
                 Done::Prepared(Ok(p)) => self.open(Dialog::Confirm(Box::new(p))),
@@ -655,6 +686,7 @@ impl<H: Host> App<H> {
                 | Done::Phrase(Err(e))
                 | Done::Encrypted(Err(e))
                 | Done::Restored(Err(e)) => self.error = e,
+                Done::Pasted(..) => {}
             }
         }
     }
@@ -1032,8 +1064,42 @@ impl<H: Host> App<H> {
     fn pass_field(&mut self, ui: &mut egui::Ui) {
         if self.s.encrypted {
             ui.label(dim("Wallet passphrase"));
-            ui.add(field(&mut self.pass, "").password(true));
+            self.input(ui, Slot::Pass, "", true);
         }
+    }
+
+    fn slot(&mut self, s: Slot) -> &mut String {
+        match s {
+            Slot::To => &mut self.form.to,
+            Slot::Amount => &mut self.form.amount,
+            Slot::Pass => &mut self.pass,
+            Slot::Pass2 => &mut self.pass2,
+            Slot::Pass3 => &mut self.pass3,
+            Slot::Words => &mut self.words,
+            Slot::NewAddr => &mut self.new_addr,
+        }
+    }
+    fn paste_into(&mut self, ctx: &egui::Context, s: Slot) {
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        self.host.read_clipboard(Box::new(move |text| {
+            let _ = tx.send(Done::Pasted(s, text));
+            ctx.request_repaint();
+        }));
+    }
+    /// A one-line text field, with a Paste button where the host wants one. Phones
+    /// offer no paste menu for a field drawn on a canvas.
+    fn input(&mut self, ui: &mut egui::Ui, s: Slot, hint: &str, password: bool) {
+        if !self.host.paste_buttons() {
+            ui.add(field(self.slot(s), hint).password(password));
+            return;
+        }
+        let size = vec2(ui.available_width(), 34.0);
+        ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("Paste").clicked() {
+                self.paste_into(ui.ctx(), s);
+            }
+            ui.add(field(self.slot(s), hint).password(password));
+        });
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
@@ -1053,22 +1119,35 @@ impl<H: Host> App<H> {
                 Dialog::None => {}
                 Dialog::Send => {
                     ui.heading("Send Yive");
-                    ui.label(dim("Pay to"));
-                    ui.horizontal(|ui| {
+                    let hint = format!("{}1…", self.host.params().hrp);
+                    let book = |this: &mut Self, ui: &mut egui::Ui| {
                         ui.menu_button("Address book", |ui| {
-                            if self.s.contacts.is_empty() {
+                            if this.s.contacts.is_empty() {
                                 ui.label(dim("No saved addresses"));
                             }
-                            for (a, n) in self.s.contacts.clone() {
+                            for (a, n) in this.s.contacts.clone() {
                                 if ui.button(n).clicked() {
-                                    self.form.to = a;
+                                    this.form.to = a;
                                 }
                             }
                         });
-                        ui.add(field(&mut self.form.to, &format!("{}1…", self.host.params().hrp)));
-                    });
+                    };
+                    if self.narrow {
+                        // A phone has no room for the book, the address and Paste on one line.
+                        ui.horizontal(|ui| {
+                            ui.label(dim("Pay to"));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| book(self, ui));
+                        });
+                        self.input(ui, Slot::To, &hint, false);
+                    } else {
+                        ui.label(dim("Pay to"));
+                        ui.horizontal(|ui| {
+                            book(self, ui);
+                            self.input(ui, Slot::To, &hint, false);
+                        });
+                    }
                     ui.label(dim("Amount in YIVE"));
-                    ui.add(field(&mut self.form.amount, "0.00"));
+                    self.input(ui, Slot::Amount, "0.00", false);
                     ui.label(dim("Note (optional, only you can see it)"));
                     ui.add(field(&mut self.form.note, ""));
                     self.pass_field(ui);
@@ -1171,7 +1250,8 @@ impl<H: Host> App<H> {
                     ui.add_space(4.0);
                     ui.label(dim("Add an address"));
                     ui.add(field(&mut self.new_name, "Name"));
-                    ui.add(field(&mut self.new_addr, &format!("{}1…", self.host.params().hrp)));
+                    let hint = format!("{}1…", self.host.params().hrp);
+                    self.input(ui, Slot::NewAddr, &hint, false);
                     self.error_line(ui);
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
@@ -1345,12 +1425,12 @@ impl<H: Host> App<H> {
                     });
                     if self.s.encrypted {
                         ui.label(dim("Current passphrase"));
-                        ui.add(field(&mut self.pass, "").password(true));
+                        self.input(ui, Slot::Pass, "", true);
                     }
                     ui.label(dim("New passphrase"));
-                    ui.add(field(&mut self.pass2, "").password(true));
+                    self.input(ui, Slot::Pass2, "", true);
                     ui.label(dim("New passphrase again"));
-                    ui.add(field(&mut self.pass3, "").password(true));
+                    self.input(ui, Slot::Pass3, "", true);
                     self.error_line(ui);
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
@@ -1387,6 +1467,9 @@ impl<H: Host> App<H> {
                             .desired_width(f32::INFINITY)
                             .margin(egui::Margin::symmetric(10, 8)),
                     );
+                    if self.host.paste_buttons() && ui.button("Paste").clicked() {
+                        self.paste_into(ctx, Slot::Words);
+                    }
                     self.error_line(ui);
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {

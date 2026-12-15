@@ -58,7 +58,7 @@ tungstenite = { version = "0.30.0", default-features = false, features = ["hands
 wasm-bindgen = { version = "=0.2.130", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 js-sys = { version = "0.3", optional = true }
-web-sys = { version = "0.3", optional = true, features = ["Window", "Document", "Storage", "WebSocket", "BinaryType", "MessageEvent", "HtmlCanvasElement", "Location", "console"] }
+web-sys = { version = "0.3", optional = true, features = ["Window", "Document", "Storage", "WebSocket", "BinaryType", "MessageEvent", "HtmlCanvasElement", "Location", "console", "Navigator", "Clipboard"] }
 getrandom = { version = "0.3", features = ["wasm_js"] }
 getrandom_02 = { package = "getrandom", version = "0.2", features = ["js"] }
 
