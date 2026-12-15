@@ -93,6 +93,7 @@ impl Params {
             checkpoints: &[
                 (50, "41ad492f57c7c988fcb4401d4d3622785bcca3eb9fa3862459ea19ff4eb55a31"),
                 (75, "6e6c1ba32c60e2ea6474188c3598d2c98b5df4a68322cd7e6a8120a0de1d6b34"),
+                (87, "4d24797555fc16878838bf3fe2252a5c5e13f71e4b205d23d30e48d36fbc3101"),
             ],
             deployments: &[],
             signal_window: 2016,
