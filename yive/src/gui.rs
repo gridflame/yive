@@ -122,14 +122,15 @@ pub trait Host: Send + Sync + 'static {
     fn must_secure(&self) -> bool {
         false
     }
-    /// Read the clipboard and call `done` with its text, now or later. Returns false
-    /// where the window needs no Paste buttons because the keyboard shortcut works.
-    fn read_clipboard(&self, _done: Box<dyn FnOnce(String) + Send>) -> bool {
-        false
-    }
-    /// Whether to show Paste buttons beside text fields.
-    fn paste_buttons(&self) -> bool {
-        false
+    /// Read the clipboard and call `done` with its text, now or later, for Paste in
+    /// a text field's menu.
+    fn read_clipboard(&self, done: Box<dyn FnOnce(String) + Send>) {
+        #[cfg(feature = "gui")]
+        if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+            done(text);
+        }
+        #[cfg(not(feature = "gui"))]
+        drop(done);
     }
 }
 
@@ -262,11 +263,12 @@ enum Done {
     Phrase(Result<Zeroizing<String>, String>),
     Encrypted(Result<(), String>),
     Restored(Result<std::path::PathBuf, String>),
-    Pasted(Slot, String),
+    /// Clipboard text for a field, to replace the characters in the range.
+    Pasted(Slot, String, (usize, usize), egui::Id),
 }
 
-/// A text field a Paste button can fill.
-#[derive(Clone, Copy)]
+/// A text field with an edit menu.
+#[derive(Clone, Copy, Hash)]
 enum Slot {
     To,
     Amount,
@@ -275,6 +277,8 @@ enum Slot {
     Pass3,
     Words,
     NewAddr,
+    NewName,
+    Note,
 }
 
 pub struct App<H: Host> {
@@ -303,6 +307,7 @@ pub struct App<H: Host> {
     narrow: bool,
     /// The balance's side notes, moved below it on a narrow screen.
     more: String,
+    ctx: Option<egui::Context>,
     /// Without threads, a job waits here for the frame that shows it started.
     #[cfg(target_arch = "wasm32")]
     later: Option<(u64, Box<dyn FnOnce()>)>,
@@ -591,6 +596,7 @@ impl<H: Host> App<H> {
             copied: None,
             narrow: false,
             more: String::new(),
+            ctx: Some(cc.egui_ctx.clone()),
             #[cfg(target_arch = "wasm32")]
             later: None,
         }
@@ -640,13 +646,27 @@ impl<H: Host> App<H> {
 
     fn finish_jobs(&mut self) {
         while let Ok(d) = self.rx.try_recv() {
-            if let Done::Pasted(slot, text) = d {
+            if let Done::Pasted(slot, text, (a, b), id) = d {
+                // Addresses and passphrases copied from elsewhere often end in a line break.
                 let text = match slot {
                     Slot::Words => text.split_whitespace().collect::<Vec<_>>().join(" "),
-                    _ => text.trim().to_string(),
+                    _ => text.trim().replace(['\n', '\r'], ""),
                 };
-                self.slot(slot).zeroize();
-                *self.slot(slot) = text;
+                let s = self.slot(slot);
+                let (a, b) = (char_to_byte(s, a), char_to_byte(s, b));
+                let mut new = Zeroizing::new(String::with_capacity(s.len() + text.len()));
+                new.push_str(&s[..a]);
+                new.push_str(&text);
+                new.push_str(&s[b..]);
+                s.zeroize();
+                *s = std::mem::take(&mut *new);
+                // Leave the cursor after what was pasted.
+                let end = s[..a].chars().count() + text.chars().count();
+                if let Some(ctx) = &self.ctx {
+                    let mut st = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+                    st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(end))));
+                    egui::TextEdit::store_state(ctx, id, st);
+                }
                 continue;
             }
             self.busy = false;
@@ -1077,30 +1097,86 @@ impl<H: Host> App<H> {
             Slot::Pass3 => &mut self.pass3,
             Slot::Words => &mut self.words,
             Slot::NewAddr => &mut self.new_addr,
+            Slot::NewName => &mut self.new_name,
+            Slot::Note => &mut self.form.note,
         }
     }
-    fn paste_into(&mut self, ctx: &egui::Context, s: Slot) {
-        let (tx, ctx) = (self.tx.clone(), ctx.clone());
-        self.host.read_clipboard(Box::new(move |text| {
-            let _ = tx.send(Done::Pasted(s, text));
-            ctx.request_repaint();
-        }));
-    }
-    /// A one-line text field, with a Paste button where the host wants one. Phones
-    /// offer no paste menu for a field drawn on a canvas.
+    /// A one-line text field with a Cut, Copy, Paste and Select all menu, opened by
+    /// right-clicking, or by a long press on a touch screen.
     fn input(&mut self, ui: &mut egui::Ui, s: Slot, hint: &str, password: bool) {
-        if !self.host.paste_buttons() {
-            ui.add(field(self.slot(s), hint).password(password));
-            return;
-        }
-        let size = vec2(ui.available_width(), 34.0);
-        ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("Paste").clicked() {
-                self.paste_into(ui.ctx(), s);
-            }
-            ui.add(field(self.slot(s), hint).password(password));
-        });
+        let id = egui::Id::new(("field", s));
+        let r = ui.add(field(self.slot(s), hint).password(password).id(id));
+        self.with_menu(ui, &r, s, password);
     }
+    /// Open the edit menu on a right-click or long press, keeping the selection the
+    /// click would otherwise clear, so Cut and Copy have something to work on.
+    fn with_menu(&mut self, ui: &egui::Ui, r: &egui::Response, s: Slot, password: bool) {
+        let ctx = ui.ctx();
+        let kept = r.id.with("selection");
+        let right = ctx.input(|i| {
+            use egui::PointerButton::Secondary;
+            i.pointer.button_down(Secondary) || i.pointer.button_pressed(Secondary) || i.pointer.button_released(Secondary)
+        });
+        if r.secondary_clicked() {
+            let last: Option<egui::text::CCursorRange> = ctx.data(|d| d.get_temp(kept));
+            if let Some(b) = last.filter(|b| b.primary.index != b.secondary.index) {
+                let mut st = egui::TextEdit::load_state(ctx, r.id).unwrap_or_default();
+                st.cursor.set_char_range(Some(b));
+                egui::TextEdit::store_state(ctx, r.id, st);
+            }
+        } else if !right && !r.context_menu_opened() {
+            if let Some(sel) = selection(ctx, r.id) {
+                ctx.data_mut(|d| d.insert_temp(kept, sel));
+            }
+        }
+        r.context_menu(|ui| self.edit_menu(ui, s, r.id, password));
+    }
+    fn edit_menu(&mut self, ui: &mut egui::Ui, s: Slot, id: egui::Id, password: bool) {
+        use egui::text::{CCursor, CCursorRange};
+        let ctx = ui.ctx().clone();
+        let chars = self.slot(s).chars().count();
+        // The selection, or where the cursor is; the end if the field was never used.
+        let range = egui::TextEdit::load_state(&ctx, id)
+            .and_then(|st| st.cursor.char_range())
+            .map(|r| (r.primary.index.min(r.secondary.index).min(chars), r.primary.index.max(r.secondary.index).min(chars)))
+            .unwrap_or((chars, chars));
+        let selected = range.0 < range.1;
+        let set_cursor = |ctx: &egui::Context, r: CCursorRange| {
+            let mut st = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+            st.cursor.set_char_range(Some(r));
+            egui::TextEdit::store_state(ctx, id, st);
+            ctx.memory_mut(|m| m.request_focus(id));
+        };
+        // A passphrase can be pasted in but not copied out.
+        let can_copy = selected && !password;
+        if ui.add_enabled(can_copy, egui::Button::new("Cut")).clicked() {
+            let t = self.slot(s);
+            let (a, b) = (char_to_byte(t, range.0), char_to_byte(t, range.1));
+            ctx.copy_text(t[a..b].to_string());
+            t.replace_range(a..b, "");
+            set_cursor(&ctx, CCursorRange::one(CCursor::new(range.0)));
+            ui.close();
+        }
+        if ui.add_enabled(can_copy, egui::Button::new("Copy")).clicked() {
+            let t = self.slot(s);
+            ctx.copy_text(t[char_to_byte(t, range.0)..char_to_byte(t, range.1)].to_string());
+            ui.close();
+        }
+        if ui.button("Paste").clicked() {
+            let (tx, repaint) = (self.tx.clone(), ctx.clone());
+            self.host.read_clipboard(Box::new(move |text| {
+                let _ = tx.send(Done::Pasted(s, text, range, id));
+                repaint.request_repaint();
+            }));
+            ctx.memory_mut(|m| m.request_focus(id));
+            ui.close();
+        }
+        if ui.add_enabled(chars > 0, egui::Button::new("Select all")).clicked() {
+            set_cursor(&ctx, CCursorRange::two(CCursor::new(0), CCursor::new(chars)));
+            ui.close();
+        }
+    }
+
 
     fn dialogs(&mut self, ctx: &egui::Context) {
         if matches!(self.dialog, Dialog::None) {
@@ -1149,7 +1225,7 @@ impl<H: Host> App<H> {
                     ui.label(dim("Amount in YIVE"));
                     self.input(ui, Slot::Amount, "0.00", false);
                     ui.label(dim("Note (optional, only you can see it)"));
-                    ui.add(field(&mut self.form.note, ""));
+                    self.input(ui, Slot::Note, "", false);
                     self.pass_field(ui);
                     self.error_line(ui);
                     ui.add_space(6.0);
@@ -1249,7 +1325,7 @@ impl<H: Host> App<H> {
                     });
                     ui.add_space(4.0);
                     ui.label(dim("Add an address"));
-                    ui.add(field(&mut self.new_name, "Name"));
+                    self.input(ui, Slot::NewName, "Name", false);
                     let hint = format!("{}1…", self.host.params().hrp);
                     self.input(ui, Slot::NewAddr, &hint, false);
                     self.error_line(ui);
@@ -1461,15 +1537,15 @@ impl<H: Host> App<H> {
                     } else {
                         "Enter the 24 words, separated by spaces. The wallet you have now will be replaced, and its file kept in the data folder."
                     });
-                    ui.add(
+                    let id = egui::Id::new(("field", Slot::Words));
+                    let r = ui.add(
                         egui::TextEdit::multiline(&mut self.words)
+                            .id(id)
                             .desired_rows(3)
                             .desired_width(f32::INFINITY)
                             .margin(egui::Margin::symmetric(10, 8)),
                     );
-                    if self.host.paste_buttons() && ui.button("Paste").clicked() {
-                        self.paste_into(ctx, Slot::Words);
-                    }
+                    self.with_menu(ui, &r, Slot::Words, false);
                     self.error_line(ui);
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
@@ -1579,6 +1655,13 @@ fn paint_coin(p: &egui::Painter, rect: egui::Rect) {
 fn coin(ui: &mut egui::Ui, size: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
     paint_coin(ui.painter(), rect);
+}
+
+fn selection(ctx: &egui::Context, id: egui::Id) -> Option<egui::text::CCursorRange> {
+    egui::TextEdit::load_state(ctx, id).and_then(|st| st.cursor.char_range())
+}
+fn char_to_byte(s: &str, chars: usize) -> usize {
+    s.char_indices().nth(chars).map_or(s.len(), |(i, _)| i)
 }
 
 #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
