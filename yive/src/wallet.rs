@@ -191,6 +191,11 @@ impl Wallet {
             if d.network != params.name {
                 return Err("This wallet belongs to a different network.".into());
             }
+            let mut d = d;
+            // Wallets made before 0.7.3 call their first address just "Mining".
+            if let Some(l) = d.labels.get_mut(&0).filter(|l| *l == "Mining") {
+                *l = "Mining address".to_string();
+            }
             d
         } else {
             Self::fresh(params.name, &Zeroizing::new(crypto::random_bytes::<32>()))
@@ -240,7 +245,7 @@ impl Wallet {
             programs: vec![],
             next: 2,
             receive: 1,
-            labels: BTreeMap::from([(0, "Mining".to_string()), (1, "Your address".to_string())]),
+            labels: BTreeMap::from([(0, "Mining address".to_string()), (1, "Your address".to_string())]),
             contacts: BTreeMap::new(),
             trail: vec![],
             txs: BTreeMap::new(),

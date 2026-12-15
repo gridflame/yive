@@ -34,27 +34,27 @@
   "redirects": [
     {
       "source": "/download/yive.exe",
-      "destination": "/download/yive-0.7.2.exe",
+      "destination": "/download/yive-0.7.3.exe",
       "permanent": false
     },
     {
       "source": "/download/yived.exe",
-      "destination": "/download/yived-0.7.2.exe",
+      "destination": "/download/yived-0.7.3.exe",
       "permanent": false
     },
     {
       "source": "/download/yive-linux-x64.tar.gz",
-      "destination": "/download/yive-0.7.2-linux-x64.tar.gz",
+      "destination": "/download/yive-0.7.3-linux-x64.tar.gz",
       "permanent": false
     },
     {
       "source": "/download/yived-linux-x64",
-      "destination": "/download/yived-0.7.2-linux-x64",
+      "destination": "/download/yived-0.7.3-linux-x64",
       "permanent": false
     },
     {
       "source": "/download/yive-src.zip",
-      "destination": "/download/yive-0.7.2-src.zip",
+      "destination": "/download/yive-0.7.3-src.zip",
       "permanent": false
     },
     {
