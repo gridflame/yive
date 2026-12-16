@@ -94,8 +94,8 @@ fn a_day_with_yive() {
     // and block 5 needs one more block, about 10 minutes.
     // The balance counts all of it at once.
     until(&mut h, "2,575.00");
-    until(&mut h, "(2,475.00 unlocking)   Next unlock in about 10 minutes");
-    until(&mut h, "Unlocks in 17h");
+    until(&mut h, "(2,475.00 pending)   Next payment in about 10 minutes");
+    until(&mut h, "Pending 17h left");
     until(&mut h, "Write down your recovery phrase");
     shot(&mut h, "2-mined");
 
@@ -157,7 +157,7 @@ fn a_day_with_yive() {
     let p = b.prepare(&mine, 3 * COIN, "", None).unwrap();
     b.send(&p).unwrap();
     until(&mut h, "204 blocks");
-    until(&mut h, "arriving");
+    until(&mut h, "pending)");
     h.key_press(eframe::egui::Key::Escape); // in captures a menu can still be open
     h.run_steps(4);
     shot(&mut h, "10-main");

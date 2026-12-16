@@ -540,8 +540,8 @@ fn status(t: &HistoryItem, pace: Option<f64>) -> String {
     match t.confirmations {
         _ if t.dead => "Failed".into(),
         0 => "Processing".into(),
-        _ if !t.mature && pace.is_none() => "Locked".into(),
-        n if !t.mature => format!("Unlocks {}", until_unlock(n, pace).0),
+        _ if !t.mature && pace.is_none() => "Pending".into(),
+        n if !t.mature => format!("Pending {} left", until_unlock(n, pace).0.trim_start_matches("in ")),
         n if n < 6 => format!("{n}/6 confirmed"),
         _ => "Confirmed".into(),
     }
@@ -840,20 +840,21 @@ impl<H: Host> App<H> {
             ui.label(RichText::new(format_amount(total)).font(black(38.0)).color(WHITE));
             ui.label(RichText::new("YIVE").font(bold(15.0)).color(DIM));
             let mut more = vec![];
-            if b.pending > 0 {
-                more.push(format!("({} arriving)", format_amount(b.pending)));
+            // Pending: mined Yive that is not 100 blocks deep yet, and payments to
+            // you that are not in a block yet.
+            if b.immature + b.pending > 0 {
+                more.push(format!("({} pending)", format_amount(b.immature + b.pending)));
             }
             if b.immature > 0 {
                 let locked: Vec<u32> =
                     self.s.history.iter().filter(|t| t.kind == "mined" && !t.mature && !t.dead).map(|t| t.confirmations).collect();
                 let next = until_unlock(locked.iter().copied().max().unwrap_or(0), self.s.pace).1;
-                more.push(format!("({} unlocking)", format_amount(b.immature)));
-                more.push(format!("Next unlock {next}"));
+                more.push(format!("Next payment {next}"));
             }
             if !more.is_empty() && !self.narrow {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(dim(more.join("   ")))
-                        .on_hover_text("Your balance includes all Yive you have mined or received. Newly mined Yive unlocks after 100 more blocks are mined, and a payment to you can be spent once it is in a block. Until then it cannot be sent.");
+                        .on_hover_text("Your balance includes all Yive you have mined or received. Pending Yive cannot be sent yet: newly mined Yive is paid out after 100 more blocks are mined, and a payment to you once it is in a block.");
                 });
             }
             if !more.is_empty() && self.narrow {
