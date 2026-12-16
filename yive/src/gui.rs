@@ -834,25 +834,26 @@ impl<H: Host> App<H> {
         ui.add_space(-6.0);
         let b = self.s.balance;
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format_amount(b.available)).font(black(38.0)).color(WHITE));
+            // Everything mined or received counts at once; the line beside it says
+            // how much of that cannot be spent yet.
+            let total = b.available + b.immature + b.pending;
+            ui.label(RichText::new(format_amount(total)).font(black(38.0)).color(WHITE));
             ui.label(RichText::new("YIVE").font(bold(15.0)).color(DIM));
             let mut more = vec![];
             if b.pending > 0 {
-                more.push(format!("{} arriving", format_amount(b.pending)));
+                more.push(format!("({} arriving)", format_amount(b.pending)));
             }
             if b.immature > 0 {
                 let locked: Vec<u32> =
                     self.s.history.iter().filter(|t| t.kind == "mined" && !t.mature && !t.dead).map(|t| t.confirmations).collect();
                 let next = until_unlock(locked.iter().copied().max().unwrap_or(0), self.s.pace).1;
-                more.push(match locked.len() {
-                    0 | 1 => format!("{} unlocking {next}", format_amount(b.immature)),
-                    _ => format!("{} unlocking, next unlock {next}", format_amount(b.immature)),
-                });
+                more.push(format!("({} unlocking)", format_amount(b.immature)));
+                more.push(format!("Next unlock {next}"));
             }
             if !more.is_empty() && !self.narrow {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(dim(more.join("   ")))
-                        .on_hover_text("Newly mined Yive unlocks after 100 more blocks are mined. Until then it cannot be spent.");
+                        .on_hover_text("Your balance includes all Yive you have mined or received. Newly mined Yive unlocks after 100 more blocks are mined, and a payment to you can be spent once it is in a block. Until then it cannot be sent.");
                 });
             }
             if !more.is_empty() && self.narrow {
@@ -1326,6 +1327,10 @@ impl<H: Host> App<H> {
                     }
                     ui.label(dim("Amount in YIVE"));
                     self.input(ui, Slot::Amount, "0.00", false);
+                    let b = self.s.balance;
+                    if b.immature + b.pending > 0 {
+                        ui.label(dim(format!("{} YIVE can be sent now.", format_amount(b.available))));
+                    }
                     ui.label(dim("Note (optional, only you can see it)"));
                     self.input(ui, Slot::Note, "", false);
                     self.pass_field(ui);

@@ -92,7 +92,9 @@ fn a_day_with_yive() {
     until(&mut h, "103 blocks");
     // Blocks 1 to 4 have 100 blocks on top and are spendable. 99 are still locked,
     // and block 5 needs one more block, about 10 minutes.
-    until(&mut h, "2,475.00 unlocking, next unlock in about 10 minutes");
+    // The balance counts all of it at once.
+    until(&mut h, "2,575.00");
+    until(&mut h, "(2,475.00 unlocking)   Next unlock in about 10 minutes");
     until(&mut h, "Unlocks in 17h");
     until(&mut h, "Write down your recovery phrase");
     shot(&mut h, "2-mined");
