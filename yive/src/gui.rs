@@ -905,6 +905,7 @@ impl<H: Host> App<H> {
     }
 
     fn notices(&mut self, ui: &mut egui::Ui) {
+        let narrow = self.narrow;
         let show = |ui: &mut egui::Ui, msg: &str, button: Option<&str>| {
             let mut hit = false;
             egui::Frame::new().stroke(Stroke::new(1.0, WHITE)).corner_radius(4.0).inner_margin(egui::Margin::symmetric(12, 8)).show(
@@ -915,11 +916,21 @@ impl<H: Host> App<H> {
                     let text = egui::Label::new(RichText::new(msg).color(WHITE)).wrap();
                     match button {
                         None => drop(ui.add(text)),
+                        Some(b) if narrow => {
+                            // A phone has no room beside the text, so the button goes under it.
+                            ui.add(text);
+                            ui.add_space(4.0);
+                            hit = ui.button(b).clicked();
+                        }
                         Some(b) => {
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                hit = ui.button(b).clicked();
-                                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true), |ui| {
-                                    ui.add(text);
+                            // Inside a row, so the box is only as tall as its text and
+                            // does not stretch over the transactions below it.
+                            ui.horizontal(|ui| {
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    hit = ui.button(b).clicked();
+                                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true), |ui| {
+                                        ui.add(text);
+                                    });
                                 });
                             });
                         }
