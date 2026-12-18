@@ -95,6 +95,7 @@ impl Params {
                 (75, "6e6c1ba32c60e2ea6474188c3598d2c98b5df4a68322cd7e6a8120a0de1d6b34"),
                 (87, "4d24797555fc16878838bf3fe2252a5c5e13f71e4b205d23d30e48d36fbc3101"),
                 (200, "49d00b01ee505ede06fa1950b82fa84c36178c6eae9f2f1c157057744ff68980"),
+                (450, "0aea748881f827e9674e2d41464ab64f91861471df5605246f58051e70b1aedb"),
             ],
             deployments: &[],
             signal_window: 2016,
